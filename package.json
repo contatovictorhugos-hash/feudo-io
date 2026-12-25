@@ -1,0 +1,10 @@
+{
+  "name": "feudo-io",
+  "version": "1.0.0",
+  "description": "Feudo.io — Senhores Neurais: city-builder medieval .io com IAs controladas por redes neurais e neuroevolução",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js"
+  }
+}

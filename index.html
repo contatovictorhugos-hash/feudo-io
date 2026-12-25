@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Feudo.io — Senhores Neurais</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="worldCanvas"></canvas>
+
+  <!-- Title / Lobby Screen over live AI battle -->
+  <div id="titleOverlay" class="overlay-screen">
+    <div class="title-card">
+      <div class="title-crest">⚔️</div>
+      <h1 class="title-heading">Feudo.io</h1>
+      <p class="title-subtitle">Senhores Neurais — City-builder medieval com IAs evolutivas</p>
+
+      <div class="form-group">
+        <label for="lordNameInput">Nome do Senhor</label>
+        <input id="lordNameInput" type="text" maxlength="22" placeholder="Ex.: Aldric de Valência" value="Lorde Valdemar" />
+      </div>
+
+      <div class="form-group">
+        <label>Estandarte do Feudo</label>
+        <div id="colorPicker" class="color-picker"></div>
+      </div>
+
+      <div class="title-actions">
+        <button id="playBtn" class="btn-primary">Entrar no Reino</button>
+        <button id="spectateBtn" class="btn-secondary">Modo Espectador IA</button>
+      </div>
+
+      <div class="controls-strip">
+        <span><kbd>WASD</kbd> Câmera</span>
+        <span><kbd>1–9</kbd> Construir</span>
+        <span><kbd>Z/X/C/V/B</kbd> Tropas</span>
+        <span><kbd>T</kbd> Era</span>
+        <span><kbd>F/G/H</kbd> Exército</span>
+        <span><kbd>N</kbd> Redes Neurais</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active HUD -->
+  <div id="hudLayer" class="hud hidden">
+    <!-- Top Left: Resource & Population Ledger -->
+    <div class="hud-panel resource-bar" id="resourceBar">
+      <div class="res-item" title="Madeira">
+        <span class="res-icon">🪵</span>
+        <div>
+          <strong id="resWood">180</strong>
+          <small id="rateWood">+0/s</small>
+        </div>
+      </div>
+      <div class="res-item" title="Pedra">
+        <span class="res-icon">🪨</span>
+        <div>
+          <strong id="resStone">110</strong>
+          <small id="rateStone">+0/s</small>
+        </div>
+      </div>
+      <div class="res-item" title="Comida">
+        <span class="res-icon">🌾</span>
+        <div>
+          <strong id="resFood">160</strong>
+          <small id="rateFood">+0/s</small>
+        </div>
+      </div>
+      <div class="res-item" title="Ouro">
+        <span class="res-icon">🪙</span>
+        <div>
+          <strong id="resGold">80</strong>
+          <small id="rateGold">+0/s</small>
+        </div>
+      </div>
+      <div class="res-divider"></div>
+      <div class="res-item" title="População / Capacidade">
+        <span class="res-icon">👥</span>
+        <div>
+          <strong id="resPop">4/8</strong>
+          <small id="resArmy">1 tropa</small>
+        </div>
+      </div>
+      <div class="res-item" title="Território Dominado & Era">
+        <span class="res-icon">🗺️</span>
+        <div>
+          <strong id="resTerritory">0%</strong>
+          <small id="resGenBadge">Era I · Gen 1</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Center: Chronicle & Speed badge -->
+    <div class="chronicle-area">
+      <div id="chronicleFeed" class="chronicle-feed"></div>
+      <div id="speedIndicator" class="speed-pill hidden">Velocidade 1x</div>
+    </div>
+
+    <!-- Top Right: Controls + Leaderboard -->
+    <div class="top-right-stack">
+      <div class="top-actions">
+        <button id="toggleNeuralBtn" class="btn-neural" title="Abrir/fechar observatório das redes neurais">
+          🧠 <kbd>N</kbd> Redes Neurais
+        </button>
+        <button id="muteBtn" class="btn-icon" title="Silenciar/Ativar áudio">🔊</button>
+        <button id="centerBtn" class="btn-icon" title="Centralizar no Castelo (Espaço)">🏰</button>
+      </div>
+
+      <div class="hud-panel leaderboard">
+        <div class="panel-title-row">
+          <span>Ranking dos Feudos</span>
+          <small id="aliveCount">7 ativos</small>
+        </div>
+        <div id="leaderboardList" class="leaderboard-list"></div>
+      </div>
+    </div>
+
+    <!-- Bottom Left: Minimap -->
+    <div class="hud-panel minimap-wrap">
+      <canvas id="minimapCanvas" width="144" height="144"></canvas>
+      <div class="minimap-hint">Clique para mover câmera</div>
+    </div>
+
+    <!-- Bottom Center: Command Dock -->
+    <div id="commandDock" class="hud-panel command-dock">
+      <div class="dock-section" id="buildButtons"></div>
+      <div class="dock-divider"></div>
+      <div class="dock-section" id="unitButtons"></div>
+      <div class="dock-divider"></div>
+      <div class="dock-section dock-utility">
+        <button id="advanceAgeBtn" class="dock-btn utility-btn" title="Avançar Era (T)">
+          <span class="dock-icon">👑</span>
+          <span class="dock-label" id="advanceAgeLabel">Era II</span>
+          <kbd>T</kbd>
+        </button>
+        <button id="upgradeToggleBtn" class="dock-btn utility-btn" title="Aprimoramentos do Ferreiro (U)">
+          <span class="dock-icon">🔨</span>
+          <span class="dock-label">Tech</span>
+          <kbd>U</kbd>
+        </button>
+        <button id="selectArmyBtn" class="dock-btn utility-btn" title="Selecionar todo o exército (F)">
+          <span class="dock-icon">📯</span>
+          <span class="dock-label">Exérc.</span>
+          <kbd>F</kbd>
+        </button>
+        <button id="attackNearestBtn" class="dock-btn utility-btn" title="Atacar feudo mais próximo (G)">
+          <span class="dock-icon">🔥</span>
+          <span class="dock-label">Atacar</span>
+          <kbd>G</kbd>
+        </button>
+        <button id="defendKeepBtn" class="dock-btn utility-btn" title="Recuar para defender o Castelo (H)">
+          <span class="dock-icon">🛡️</span>
+          <span class="dock-label">Defend.</span>
+          <kbd>H</kbd>
+        </button>
+        <button id="autoVillagerBtn" class="dock-btn utility-btn active" title="Crescimento automático de aldeões">
+          <span class="dock-icon">🧑‍🌾</span>
+          <span class="dock-label">Auto</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Upgrade Popover -->
+    <div id="upgradePopover" class="hud-panel upgrade-popover hidden">
+      <div class="panel-title-row">
+        <span>Aprimoramentos do Ferreiro</span>
+        <button id="closeUpgradeBtn" class="btn-mini">✕</button>
+      </div>
+      <div id="upgradeNote" class="muted-note"></div>
+      <div id="upgradeList" class="upgrade-list"></div>
+    </div>
+
+    <!-- Right-side Neural Network & Evolution Observatory Drawer [N] -->
+    <aside id="neuralDrawer" class="hud-panel neural-drawer hidden">
+      <div class="drawer-header">
+        <div>
+          <h2>Observatório Neural</h2>
+          <small>IAs evolutivas em tempo real</small>
+        </div>
+        <button id="closeNeuralBtn" class="btn-mini" title="Fechar (N)">✕</button>
+      </div>
+
+      <div class="drawer-tabs">
+        <button id="tabBrain" class="tab-btn active">Cérebro ao Vivo</button>
+        <button id="tabEvo" class="tab-btn">Evolução & Renovação</button>
+      </div>
+
+      <!-- Tab 1: Live Brain -->
+      <div id="paneBrain" class="drawer-pane">
+        <div class="ai-selector-row">
+          <select id="aiSelect" class="ai-select"></select>
+          <button id="followAiBtn" class="btn-mini" title="Seguir câmera desta IA">🎯 Seguir</button>
+          <button id="overlayToggleBtn" class="btn-mini active" title="Mostrar intenções no mapa">🗺️ Mapa</button>
+        </div>
+
+        <div id="aiSummaryCard" class="ai-summary-card">
+          <div class="ai-summary-top">
+            <span id="aiArchetypeBadge" class="archetype-badge">♟️ Estrategista</span>
+            <span id="aiGenBadge" class="gen-badge">Gen 1</span>
+          </div>
+          <div id="aiLineageText" class="ai-lineage">Semente Primordial</div>
+          <div class="ai-mini-stats">
+            <div><span>Aptidão</span><strong id="aiFitness">0</strong></div>
+            <div><span>Abates</span><strong id="aiKills">0</strong></div>
+            <div><span>Território</span><strong id="aiTerritory">0%</strong></div>
+            <div><span>Ação</span><strong id="aiAction">—</strong></div>
+          </div>
+        </div>
+
+        <div class="nn-canvas-wrap">
+          <canvas id="nnCanvas"></canvas>
+        </div>
+
+        <div class="section-block">
+          <div class="section-label">Tendências da IA</div>
+          <div id="tendencyBars" class="tendency-bars"></div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-label">Decisões Recentes</div>
+          <ul id="decisionLog" class="decision-log"></ul>
+        </div>
+      </div>
+
+      <!-- Tab 2: Evolution & Renewal -->
+      <div id="paneEvo" class="drawer-pane hidden">
+        <div class="evo-metrics">
+          <div class="metric-box">
+            <span>Geração Atual</span>
+            <strong id="evoGen">1</strong>
+          </div>
+          <div class="metric-box">
+            <span>Renovações</span>
+            <strong id="evoRenewals">0</strong>
+          </div>
+          <div class="metric-box">
+            <span>Recorde</span>
+            <strong id="evoBestFit">0</strong>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-label">Evolução da Aptidão por Geração</div>
+          <div class="chart-wrap">
+            <canvas id="evoChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="section-block controls-grid">
+          <div class="control-row">
+            <span>Velocidade</span>
+            <div class="speed-buttons">
+              <button class="speed-btn" data-speed="0">⏸</button>
+              <button class="speed-btn active" data-speed="1">1x</button>
+              <button class="speed-btn" data-speed="2">2x</button>
+              <button class="speed-btn" data-speed="4">4x</button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <span>Taxa de Mutação: <strong id="mutationVal">16%</strong></span>
+            <input id="mutationSlider" type="range" min="4" max="45" value="16" />
+          </div>
+
+          <div class="control-row">
+            <span>Aprendizado Online (Reforço)</span>
+            <button id="onlineLearningBtn" class="toggle-pill active">Ativo</button>
+          </div>
+        </div>
+
+        <div class="evo-action-buttons">
+          <button id="forceRenewalBtn" class="btn-primary btn-sm">♻️ Renovar Pior IA Agora</button>
+          <button id="resetLineageBtn" class="btn-danger btn-sm">↺ Resetar Linhagem</button>
+        </div>
+
+        <button id="exportLogBtn" class="btn-secondary btn-sm">📥 Salvar / Baixar Log (.json)</button>
+
+        <div class="section-block">
+          <div class="section-label">Meta dos Arquétipos (Média de Aptidão)</div>
+          <div id="archetypeMetaList" class="hof-list"></div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-label">Hall da Fama (Melhores Cérebros)</div>
+          <div id="hallOfFameList" class="hof-list"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Game Over / Victory Modal -->
+  <div id="endOverlay" class="overlay-screen hidden">
+    <div class="title-card">
+      <div id="endIcon" class="title-crest">👑</div>
+      <h2 id="endTitle" class="title-heading">Vitória!</h2>
+      <p id="endSubtitle" class="title-subtitle">Seu estandarte domina o vale medieval.</p>
+      <div id="endStats" class="end-stats"></div>
+      <div class="title-actions">
+        <button id="restartBtn" class="btn-primary">Recomeçar (Manter Evolução das IAs)</button>
+        <button id="endExportLogBtn" class="btn-secondary">📥 Baixar Log da Partida (.json)</button>
+        <button id="endSpectateBtn" class="btn-secondary">Continuar Observando</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
