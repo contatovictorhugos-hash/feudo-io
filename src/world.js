@@ -19,6 +19,7 @@ export class World {
 
     this.fertileZones = [];
     this.nodes = [];
+    this.shrines = [];
     this.contours = [];
     this.meadowFlecks = [];
     this.nextNodeId = 1;
@@ -29,23 +30,24 @@ export class World {
   generate() {
     this.fertileZones = [];
     this.nodes = [];
+    this.shrines = [];
     this.contours = [];
     this.meadowFlecks = [];
     this.nextNodeId = 1;
 
     const center = this.size * 0.5;
 
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 28; i++) {
       this.contours.push({
-        x: 350 + Math.random() * (this.size - 700),
-        y: 350 + Math.random() * (this.size - 700),
-        rx: 180 + Math.random() * 280,
-        ry: 150 + Math.random() * 240,
+        x: 400 + Math.random() * (this.size - 800),
+        y: 400 + Math.random() * (this.size - 800),
+        rx: 220 + Math.random() * 320,
+        ry: 180 + Math.random() * 280,
         rot: Math.random() * Math.PI,
       });
     }
 
-    for (let i = 0; i < 360; i++) {
+    for (let i = 0; i < 700; i++) {
       this.meadowFlecks.push({
         x: Math.random() * this.size,
         y: Math.random() * this.size,
@@ -55,66 +57,81 @@ export class World {
       });
     }
 
-    for (let i = 0; i < 14; i++) {
-      const angle = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-      const dist = 420 + Math.random() * 980;
+    // 3 Neutral Relic Shrines symmetrically positioned in mid-valley contested zones
+    const shrineDist = 1100;
+    const shrineNames = ['Santuário do Sol', 'Obelisco da Coroa', 'Altar do Vale'];
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 - Math.PI * 0.5;
+      this.shrines.push({
+        id: i + 1,
+        name: shrineNames[i],
+        x: center + Math.cos(a) * shrineDist,
+        y: center + Math.sin(a) * shrineDist,
+        ownerId: 0,
+        radius: 26,
+      });
+    }
+
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const dist = 620 + Math.random() * 1650;
       this.fertileZones.push({
-        x: Math.max(240, Math.min(this.size - 240, center + Math.cos(angle) * dist)),
-        y: Math.max(240, Math.min(this.size - 240, center + Math.sin(angle) * dist)),
-        rx: 95 + Math.random() * 75,
-        ry: 70 + Math.random() * 55,
+        x: Math.max(280, Math.min(this.size - 280, center + Math.cos(angle) * dist)),
+        y: Math.max(280, Math.min(this.size - 280, center + Math.sin(angle) * dist)),
+        rx: 105 + Math.random() * 85,
+        ry: 80 + Math.random() * 65,
         rot: Math.random() * Math.PI,
       });
     }
 
     // Contested golden heart at center of the valley
-    this.spawnCluster(center, center, 'gold', 7, 130, 320);
+    this.spawnCluster(center, center, 'gold', 10, 180, 360);
 
     // Mid-ring gold veins
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2 + Math.random() * 0.25;
-      const dist = 700 + Math.random() * 420;
+    for (let i = 0; i < 14; i++) {
+      const angle = (i / 14) * Math.PI * 2 + Math.random() * 0.25;
+      const dist = 1050 + Math.random() * 720;
       this.spawnCluster(
         center + Math.cos(angle) * dist,
         center + Math.sin(angle) * dist,
         'gold',
         4,
-        75,
-        240
+        90,
+        260
       );
     }
 
     // Outer-ring starter gold deposits
-    for (let i = 0; i < 7; i++) {
-      const angle = (i / 7) * Math.PI * 2 + 0.35;
-      const dist = 1140 + Math.random() * 140;
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2 + 0.35;
+      const dist = 1850 + Math.random() * 280;
       this.spawnCluster(
         center + Math.cos(angle) * dist,
         center + Math.sin(angle) * dist,
         'gold',
         2,
-        50,
-        190
+        60,
+        200
       );
     }
 
-    for (let i = 0; i < 18; i++) {
-      const px = 220 + Math.random() * (this.size - 440);
-      const py = 220 + Math.random() * (this.size - 440);
-      this.spawnCluster(px, py, 'stone', 3 + Math.floor(Math.random() * 3), 72, 220);
+    for (let i = 0; i < 34; i++) {
+      const px = 240 + Math.random() * (this.size - 480);
+      const py = 240 + Math.random() * (this.size - 480);
+      this.spawnCluster(px, py, 'stone', 3 + Math.floor(Math.random() * 3), 85, 240);
+    }
+
+    for (let i = 0; i < 70; i++) {
+      const px = 180 + Math.random() * (this.size - 360);
+      const py = 180 + Math.random() * (this.size - 360);
+      if (Math.hypot(px - center, py - center) < 220) continue;
+      this.spawnCluster(px, py, 'wood', 6 + Math.floor(Math.random() * 5), 125, 130);
     }
 
     for (let i = 0; i < 36; i++) {
-      const px = 160 + Math.random() * (this.size - 320);
-      const py = 160 + Math.random() * (this.size - 320);
-      if (Math.hypot(px - center, py - center) < 190) continue;
-      this.spawnCluster(px, py, 'wood', 6 + Math.floor(Math.random() * 5), 110, 120);
-    }
-
-    for (let i = 0; i < 20; i++) {
-      const px = 200 + Math.random() * (this.size - 400);
-      const py = 200 + Math.random() * (this.size - 400);
-      this.spawnCluster(px, py, 'food', 3 + Math.floor(Math.random() * 2), 62, 130);
+      const px = 220 + Math.random() * (this.size - 440);
+      const py = 220 + Math.random() * (this.size - 440);
+      this.spawnCluster(px, py, 'food', 3 + Math.floor(Math.random() * 2), 70, 140);
     }
   }
 
@@ -375,32 +392,63 @@ export class World {
     }
 
     this.territoryDirty = false;
+
+    // Update Relic Shrine ownership based on territory grid
+    for (const s of this.shrines) {
+      s.ownerId = this.getOwnerAt(s.x, s.y);
+    }
   }
 
-  findBestSpawnPoint(existingKeeps = []) {
-    const margin = 360;
+  findBestSpawnPoint(existingKeeps = [], allBuildings = [], allUnits = []) {
+    const margin = 460;
     const center = this.size * 0.5;
-    let bestPoint = { x: margin + 200, y: margin + 200 };
+    let bestPoint = { x: margin + 280, y: margin + 280 };
     let bestScore = -Infinity;
 
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 96; i++) {
       const x = margin + Math.random() * (this.size - margin * 2);
       const y = margin + Math.random() * (this.size - margin * 2);
 
       const dCenter = Math.hypot(x - center, y - center);
-      if (dCenter < 520) continue;
+      if (dCenter < 750) continue;
 
-      let minDist = Infinity;
+      let minKeepDist = Infinity;
       for (const keep of existingKeeps) {
         const d = Math.hypot(x - keep.x, y - keep.y);
-        if (d < minDist) minDist = d;
+        if (d < minKeepDist) minKeepDist = d;
       }
       if (existingKeeps.length === 0) {
-        minDist = dCenter > 700 ? 1000 : dCenter;
+        minKeepDist = 1800;
       }
 
-      const ringPref = 1 - Math.abs(dCenter - 1020) / 1100;
-      const score = minDist + ringPref * 240;
+      // Check distance from ANY enemy building (keeps & frontier towers)
+      let minBldDist = minKeepDist;
+      for (const b of allBuildings) {
+        if (b.hp <= 0) continue;
+        if (b.type !== 'keep' && b.type !== 'tower') continue;
+        const d = Math.hypot(x - b.x, y - b.y);
+        if (d < minBldDist) minBldDist = d;
+      }
+
+      // Avoid spawning near roaming armies
+      let threatPenalty = 0;
+      for (const u of allUnits) {
+        if (u.hp <= 0) continue;
+        const d = Math.hypot(x - u.x, y - u.y);
+        if (d < 520) threatPenalty += (520 - d) * 1.4;
+      }
+
+      // Strongly avoid spawning inside already-claimed territory
+      const claimedPenalty = this.getOwnerAt(x, y) !== 0 ? 900 : 0;
+
+      // Avoid overlapping relic shrines
+      let shrinePenalty = 0;
+      for (const s of this.shrines) {
+        if (Math.hypot(x - s.x, y - s.y) < 170) shrinePenalty += 500;
+      }
+
+      const ringPref = 1 - Math.abs(dCenter - 1780) / 1800;
+      const score = minBldDist * 1.25 + ringPref * 260 - threatPenalty - claimedPenalty - shrinePenalty;
 
       if (score > bestScore) {
         bestScore = score;

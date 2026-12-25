@@ -34,9 +34,9 @@ export class NeuralVisualizer {
     ctx.fillStyle = 'rgba(13, 16, 19, 0.72)';
     ctx.fillRect(0, 0, w, h);
 
-    const xInput = 106;
-    const xHidden = w * 0.52;
-    const xOutput = w - 126;
+    const xInput = 104;
+    const xHidden = w * 0.47;
+    const xOutput = w - 122;
 
     const getLayerY = (count, idx) => {
       const padTop = 26;
@@ -155,13 +155,15 @@ export class NeuralVisualizer {
       ctx.fillRect(xOutput + 10, y + 5, barW * val, 3);
     }
 
-    // Layer captions
-    ctx.textAlign = 'center';
+    // Layer captions (spaced cleanly with zero horizontal overlap)
     ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = 'rgba(201, 162, 75, 0.75)';
-    ctx.fillText(`Entradas (${brain.inputSize})`, xInput, 12);
+    ctx.fillStyle = 'rgba(201, 162, 75, 0.8)';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Entradas (${brain.inputSize})`, xInput + 8, 12);
+    ctx.textAlign = 'center';
     ctx.fillText(`Oculta (${brain.hiddenSize})`, xHidden, 12);
-    ctx.fillText(`Decisões (${brain.outputSize})`, xOutput, 12);
+    ctx.textAlign = 'left';
+    ctx.fillText(`Decisões (${brain.outputSize})`, xOutput + 6, 12);
   }
 
   drawFitnessChart(history) {

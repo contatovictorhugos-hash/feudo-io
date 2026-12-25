@@ -105,6 +105,12 @@ export class WorldRenderer {
     // 8. Resource nodes (forests, berries, stone, gold)
     this.drawResourceNodes(ctx, sim.world, minX, maxX, minY, maxY);
 
+    // 8b. Neutral / Captured Relic Shrines
+    this.drawShrines(ctx, sim);
+
+    // 8c. Golden dashed Allied Trade Routes
+    this.drawAllianceRoutes(ctx, sim);
+
     // 9. Buildings
     const visibleBuildings = sim.buildings.filter(
       (b) => b.hp > 0 && b.x >= minX && b.x <= maxX && b.y >= minY && b.y <= maxY
@@ -114,6 +120,9 @@ export class WorldRenderer {
       const k = sim.getKingdom(b.kingdomId);
       if (k) this.drawBuilding(ctx, b, k, sim);
     }
+
+    // 9b. Spawn Protection Shield Domes
+    this.drawSpawnShields(ctx, sim);
 
     // 10. Units
     const visibleUnits = sim.units.filter(
@@ -169,6 +178,9 @@ export class WorldRenderer {
     if (state.buildMode && state.hoverWorld && !sim.spectatorMode) {
       this.drawBuildGhost(ctx, sim, state.buildMode, state.hoverWorld);
     }
+
+    // 14b. Permanent crisp Nameplates above every Keep (always shows AI Name!)
+    this.drawKeepNameplates(ctx, sim, state);
 
     // 15. Neural Network Map Overlay (visible when inspector open & overlay enabled)
     if (state.showNeuralOverlay && state.neuralOpen) {
@@ -295,20 +307,130 @@ export class WorldRenderer {
       }
       ctx.globalAlpha = 1;
 
-      // Heraldic territory watermark near Keep
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawShrines(ctx, sim) {
+    for (const s of sim.world.shrines || []) {
+      const owner = s.ownerId ? sim.getKingdom(s.ownerId) : null;
+      const ringColor = owner ? owner.color.light : '#f2c744';
+      const pulse = 0.65 + 0.35 * Math.sin(this.time * 2.8 + s.id);
+
+      // Outer rune aura
+      ctx.save();
+      ctx.strokeStyle = ringColor;
+      ctx.globalAlpha = 0.45 * pulse;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 44 + Math.sin(this.time * 2 + s.id) * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      // Pedestal
+      ctx.fillStyle = '#5f615d';
+      ctx.strokeStyle = '#252623';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing obelisk diamond
+      ctx.fillStyle = ringColor;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y - 26);
+      ctx.lineTo(s.x + 11, s.y - 6);
+      ctx.lineTo(s.x, s.y + 8);
+      ctx.lineTo(s.x - 11, s.y - 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Shrine label
+      ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(18, 20, 22, 0.82)';
+      const lbl = owner ? `✦ ${s.name} (${owner.name})` : `✦ ${s.name}`;
+      const tw = ctx.measureText(lbl).width + 12;
+      ctx.beginPath();
+      ctx.roundRect(s.x - tw * 0.5, s.y + 24, tw, 18, 9);
+      ctx.fill();
+      ctx.fillStyle = owner ? owner.color.light : '#f5d77f';
+      ctx.fillText(lbl, s.x, s.y + 36);
+      ctx.restore();
+    }
+  }
+
+  drawAllianceRoutes(ctx, sim) {
+    for (const a of sim.alliances || []) {
+      if (a.remaining <= 0) continue;
+      const keepA = sim.getKeep(a.idA);
+      const keepB = sim.getKeep(a.idB);
+      if (!keepA || !keepB) continue;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(242, 208, 107, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 10]);
+      ctx.lineDashOffset = this.time * 24;
+      ctx.beginPath();
+      ctx.moveTo(keepA.x, keepA.y);
+      ctx.lineTo(keepB.x, keepB.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  drawSpawnShields(ctx, sim) {
+    for (const k of sim.kingdoms) {
+      if (!k.alive || k.spawnShieldTimer <= 0) continue;
       const keep = sim.getKeep(k.id);
-      if (keep) {
-        const eraRoman = k.age === 3 ? 'III' : k.age === 2 ? 'II' : 'I';
-        ctx.save();
-        ctx.font = '700 18px "Cinzel", serif';
-        ctx.textAlign = 'center';
-        ctx.globalAlpha = 0.28;
-        ctx.fillStyle = '#1b1610';
-        ctx.fillText(`${k.name.toUpperCase()} · ${eraRoman}`, keep.x + 1, keep.y + 73);
-        ctx.fillStyle = '#f6ecd2';
-        ctx.fillText(`${k.name.toUpperCase()} · ${eraRoman}`, keep.x, keep.y + 72);
-        ctx.restore();
-      }
+      if (!keep) continue;
+      const pulse = 0.72 + 0.28 * Math.sin(this.time * 3 + k.id);
+      ctx.save();
+      ctx.strokeStyle = `rgba(115, 214, 240, ${0.65 * pulse})`;
+      ctx.fillStyle = `rgba(115, 214, 240, ${0.08 * pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(keep.x, keep.y, 128, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  drawKeepNameplates(ctx, sim, state) {
+    for (const k of sim.kingdoms) {
+      if (!k.alive) continue;
+      const keep = sim.getKeep(k.id);
+      if (!keep) continue;
+      const eraRoman = k.age === 3 ? 'III' : k.age === 2 ? 'II' : 'I';
+      const arch = k.brain ? k.brain.classifyArchetype() : null;
+      const isInspected = state.neuralOpen && state.inspectedKingdomId === k.id;
+      const shieldTxt = k.spawnShieldTimer > 0 ? ` · 🛡️${Math.ceil(k.spawnShieldTimer)}s` : '';
+      const label = k.isPlayer
+        ? `👑 ${k.name} · Era ${eraRoman}${shieldTxt}`
+        : `${arch.icon} ${k.name} · Gen ${k.generation} · Era ${eraRoman}${shieldTxt}`;
+
+      ctx.save();
+      ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
+      const tw = ctx.measureText(label).width + 20;
+      const bx = keep.x;
+      const by = keep.y - 62;
+
+      ctx.fillStyle = isInspected ? 'rgba(32, 26, 14, 0.94)' : 'rgba(16, 19, 22, 0.9)';
+      ctx.strokeStyle = isInspected ? '#f0d072' : k.color.light;
+      ctx.lineWidth = isInspected ? 2.2 : 1.6;
+      ctx.beginPath();
+      ctx.roundRect(bx - tw * 0.5, by - 12, tw, 24, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = k.isPlayer ? '#fff2cc' : '#ebe3d0';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, bx, by + 4);
+      ctx.restore();
     }
   }
 
@@ -927,19 +1049,19 @@ export class WorldRenderer {
         ctx.restore();
       }
 
-      // Floating Neural Intent Badge above Keep
+      // Floating Neural Intent Badge stacked ABOVE Keep Nameplate
       const arch = k.brain.classifyArchetype();
-      const text = `${k.aiState.topAction} · Gen ${k.generation}`;
-      ctx.font = '600 12px "Plus Jakarta Sans", sans-serif';
-      const tw = ctx.measureText(text).width + 20;
+      const text = `${k.aiState.topAction}`;
+      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+      const tw = ctx.measureText(text).width + 18;
       const bx = keep.x;
-      const by = keep.y - 68;
+      const by = keep.y - 90;
 
-      ctx.fillStyle = k.id === inspectedId ? 'rgba(34, 28, 16, 0.94)' : 'rgba(20, 23, 27, 0.86)';
+      ctx.fillStyle = k.id === inspectedId ? 'rgba(34, 28, 16, 0.94)' : 'rgba(20, 23, 27, 0.88)';
       ctx.strokeStyle = k.id === inspectedId ? '#f0d072' : arch.color;
-      ctx.lineWidth = k.id === inspectedId ? 2.2 : 1.5;
+      ctx.lineWidth = k.id === inspectedId ? 2 : 1.4;
       ctx.beginPath();
-      ctx.roundRect(bx - tw * 0.5, by - 13, tw, 24, 12);
+      ctx.roundRect(bx - tw * 0.5, by - 11, tw, 21, 10);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ebe3d0';
@@ -978,6 +1100,13 @@ export class WorldRenderer {
     for (const n of sim.world.nodes) {
       if (n.type !== 'gold' || n.amount <= 0) continue;
       mctx.fillRect(n.x * scale - 1, n.y * scale - 1, 2.2, 2.2);
+    }
+
+    // Relic Shrines (bright diamond beacons)
+    for (const s of sim.world.shrines || []) {
+      const owner = s.ownerId ? sim.getKingdom(s.ownerId) : null;
+      mctx.fillStyle = owner ? owner.color.light : '#ffffff';
+      mctx.fillRect(s.x * scale - 2.5, s.y * scale - 2.5, 5, 5);
     }
 
     // Keeps

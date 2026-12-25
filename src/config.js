@@ -1,6 +1,6 @@
-export const WORLD_SIZE = 3200;
-export const GRID_SIZE = 64;
-export const CELL_SIZE = WORLD_SIZE / GRID_SIZE; // 50
+export const WORLD_SIZE = 5200;
+export const GRID_SIZE = 80;
+export const CELL_SIZE = WORLD_SIZE / GRID_SIZE; // 65
 
 export const INITIAL_RESOURCES = {
   wood: 180,
@@ -8,6 +8,62 @@ export const INITIAL_RESOURCES = {
   food: 160,
   gold: 80,
 };
+
+export const PLAYER_INITIAL_RESOURCES = {
+  wood: 280,
+  stone: 170,
+  food: 240,
+  gold: 130,
+};
+
+export const SPAWN_SHIELD_AI = 45;
+export const SPAWN_SHIELD_PLAYER = 60;
+export const ALLIANCE_COST_GOLD = 60;
+export const ALLIANCE_DURATION = 90;
+export const ALLIANCE_TRADE_GOLD_RATE = 1.2;
+export const SHRINE_GOLD_RATE = 2.5;
+export const SHRINE_ATTACK_BONUS = 0.1;
+export const SEASON_DURATION = 85;
+export const VICTORY_TERRITORY_RATIO = 0.38;
+
+export const SEASONS = [
+  {
+    id: 'spring',
+    name: 'Primavera',
+    icon: '🌿',
+    foodMult: 1.0,
+    goldMult: 1.0,
+    homeDefenseBonus: 0,
+    desc: 'Clima equilibrado em todo o vale.',
+  },
+  {
+    id: 'harvest',
+    name: 'Colheita Farta',
+    icon: '☀️',
+    foodMult: 1.35,
+    goldMult: 1.0,
+    homeDefenseBonus: 0,
+    desc: '+35% produção de comida nas fazendas e coleta.',
+  },
+  {
+    id: 'goldrush',
+    name: 'Febre do Ouro',
+    icon: '🪙',
+    foodMult: 1.0,
+    goldMult: 1.4,
+    homeDefenseBonus: 0,
+    desc: '+40% extração de ouro nas minas e mercados.',
+  },
+  {
+    id: 'winter',
+    name: 'Inverno Rigoroso',
+    icon: '❄️',
+    foodMult: 0.75,
+    goldMult: 1.0,
+    homeDefenseBonus: 0.15,
+    desc: '-25% comida, +15% defesa extra no próprio território.',
+  },
+];
 
 export const TARGET_KINGDOMS = 7; // 6 AI + 1 Player (or 7 AI in spectator)
 export const GENERATION_INTERVAL = 75; // seconds between automatic generation snapshots

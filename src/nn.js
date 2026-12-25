@@ -293,4 +293,29 @@ export class NeuralNetwork {
     }
     return nn;
   }
+
+  static geneticDistance(nnA, nnB) {
+    if (!nnA || !nnB) return 0;
+    let sumDiff = 0;
+    let count = 0;
+    for (let h = 0; h < HIDDEN_SIZE; h++) {
+      sumDiff += Math.abs(nnA.bH[h] - nnB.bH[h]);
+      count += 1;
+      for (let i = 0; i < INPUT_SIZE; i++) {
+        sumDiff += Math.abs(nnA.wIH[h][i] - nnB.wIH[h][i]);
+        count += 1;
+      }
+    }
+    for (let o = 0; o < OUTPUT_SIZE; o++) {
+      sumDiff += Math.abs(nnA.bO[o] - nnB.bO[o]);
+      count += 1;
+      for (let h = 0; h < HIDDEN_SIZE; h++) {
+        sumDiff += Math.abs(nnA.wHO[o][h] - nnB.wHO[o][h]);
+        count += 1;
+      }
+    }
+    // Normalized L1 mean divergence scaled cleanly to 0..100%
+    const meanAbs = sumDiff / Math.max(1, count);
+    return Math.round(clamp((meanAbs / 1.4) * 100, 0, 100));
+  }
 }

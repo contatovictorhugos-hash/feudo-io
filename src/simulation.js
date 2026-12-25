@@ -9,6 +9,17 @@ import {
   MEDIEVAL_NAMES,
   REALM_NAMES,
   INITIAL_RESOURCES,
+  PLAYER_INITIAL_RESOURCES,
+  SPAWN_SHIELD_AI,
+  SPAWN_SHIELD_PLAYER,
+  ALLIANCE_COST_GOLD,
+  ALLIANCE_DURATION,
+  ALLIANCE_TRADE_GOLD_RATE,
+  SHRINE_GOLD_RATE,
+  SHRINE_ATTACK_BONUS,
+  SEASONS,
+  SEASON_DURATION,
+  VICTORY_TERRITORY_RATIO,
   TARGET_KINGDOMS,
   GENERATION_INTERVAL,
   RENEWAL_DELAY,
@@ -37,6 +48,7 @@ export class Simulation {
     this.logger = new MatchLogger();
 
     this.kingdoms = [];
+    this.kingdomById = new Map();
     this.buildings = [];
     this.units = [];
     this.projectiles = [];
@@ -44,12 +56,16 @@ export class Simulation {
     this.floatingTexts = [];
     this.rallyMarkers = [];
     this.chronicle = [];
+    this.alliances = []; // { idA, idB, remaining, totalDuration }
 
     this.nextKingdomId = 1;
     this.nextEntityId = 1;
 
     this.elapsedTime = 0;
     this.generationTimer = 0;
+    this.seasonIndex = 0;
+    this.seasonTimer = 0;
+    this.diplomacyTimer = 0;
     this.pendingRenewals = [];
     this.speedMultiplier = 1;
     this.paused = false;
@@ -62,9 +78,14 @@ export class Simulation {
     this.setupInitialWorld();
   }
 
+  getCurrentSeason() {
+    return SEASONS[this.seasonIndex % SEASONS.length];
+  }
+
   setupInitialWorld() {
     this.world.generate();
     this.kingdoms = [];
+    this.kingdomById = new Map();
     this.buildings = [];
     this.units = [];
     this.projectiles = [];
@@ -72,24 +93,27 @@ export class Simulation {
     this.floatingTexts = [];
     this.rallyMarkers = [];
     this.chronicle = [];
+    this.alliances = [];
     this.pendingRenewals = [];
     this.nextKingdomId = 1;
     this.nextEntityId = 1;
     this.elapsedTime = 0;
     this.generationTimer = 0;
+    this.seasonIndex = 0;
+    this.seasonTimer = 0;
+    this.diplomacyTimer = 0;
     this.playerKingdomId = null;
     this.gameOver = false;
     this.gameResult = null;
 
     for (let i = 0; i < TARGET_KINGDOMS; i++) {
-      this.spawnAIKingdom(true);
+      this.spawnAIKingdom(true, { skipTerritoryRecompute: true });
     }
     this.world.recomputeTerritory(this.kingdoms, this.buildings);
     this.pushChronicle('O Vale Neural despertou. Sete feudos disputam a coroa.', 'info');
   }
 
   pickUniqueName() {
-    // Only avoid names currently used by LIVING kingdoms
     const activeNames = new Set(this.kingdoms.filter((k) => k.alive).map((k) => k.name));
     const avail = MEDIEVAL_NAMES.filter((n) => !activeNames.has(n));
     if (avail.length > 0) {
@@ -109,11 +133,32 @@ export class Simulation {
     return BANNER_COLORS[Math.floor(Math.random() * BANNER_COLORS.length)];
   }
 
-  createKingdom({ name, realmName, color, isPlayer = false, genomeBundle = null }) {
+  createKingdom({
+    name,
+    realmName,
+    color,
+    isPlayer = false,
+    genomeBundle = null,
+    skipTerritoryRecompute = false,
+    catchUp = false,
+    warmUpDelay = 0,
+  }) {
     const existingKeeps = this.buildings.filter((b) => b.type === 'keep' && b.hp > 0);
-    const spawn = this.world.findBestSpawnPoint(existingKeeps);
+    const spawn = this.world.findBestSpawnPoint(existingKeeps, this.buildings, this.units);
     this.world.ensureStarterResources(spawn.x, spawn.y);
 
+    const startRes = isPlayer
+      ? { ...PLAYER_INITIAL_RESOURCES }
+      : catchUp
+        ? {
+            wood: Math.round(INITIAL_RESOURCES.wood * 1.4),
+            stone: Math.round(INITIAL_RESOURCES.stone * 1.4),
+            food: Math.round(INITIAL_RESOURCES.food * 1.4),
+            gold: Math.round(INITIAL_RESOURCES.gold * 1.4),
+          }
+        : { ...INITIAL_RESOURCES };
+
+    const shieldDuration = isPlayer ? SPAWN_SHIELD_PLAYER : SPAWN_SHIELD_AI;
     const id = this.nextKingdomId++;
     const kingdom = {
       id,
@@ -123,7 +168,9 @@ export class Simulation {
       isPlayer,
       alive: true,
       age: 1,
-      resources: { ...INITIAL_RESOURCES },
+      spawnShieldTimer: shieldDuration,
+      shrinesOwned: 0,
+      resources: startRes,
       rates: { wood: 0, stone: 0, food: 0, gold: 0 },
       rateAccum: { wood: 0, stone: 0, food: 0, gold: 0 },
       rateTimer: 0,
@@ -138,7 +185,7 @@ export class Simulation {
       parentNames: genomeBundle ? genomeBundle.parentNames : [],
       origin: genomeBundle ? genomeBundle.origin : 'player',
       aiState: {
-        timer: Math.random() * 0.5,
+        timer: -warmUpDelay + Math.random() * 0.4,
         reinforceTimer: 0,
         topActionIndex: 0,
         topAction: '🌾 Economia',
@@ -147,6 +194,7 @@ export class Simulation {
         nearestEnemyKingdomId: null,
         threatLevel: 0,
         enemyFortification: 0,
+        savingForAge: false,
         decisionLog: [],
         actionCounts: {},
         lastFitnessSnapshot: 0,
@@ -163,6 +211,7 @@ export class Simulation {
     };
 
     this.kingdoms.push(kingdom);
+    this.kingdomById.set(id, kingdom);
 
     const keepDef = BUILDINGS.keep;
     const keep = {
@@ -176,32 +225,88 @@ export class Simulation {
       radius: keepDef.radius,
       attackCooldown: 0,
       builtAt: this.elapsedTime,
+      lastDamagedAt: -999,
     };
     this.buildings.push(keep);
 
-    this.spawnUnit(kingdom, 'villager', spawn.x + 52, spawn.y + 18);
-    this.spawnUnit(kingdom, 'villager', spawn.x - 46, spawn.y + 30);
-    this.spawnUnit(kingdom, 'villager', spawn.x + 12, spawn.y + 56);
-    this.spawnUnit(kingdom, 'swordsman', spawn.x + 42, spawn.y - 36);
+    if (isPlayer) {
+      // Sovereign player start: free starter House + 5 Villagers + 2 Swordsmen + 1 Archer
+      const houseDef = BUILDINGS.house;
+      this.buildings.push({
+        id: this.nextEntityId++,
+        kingdomId: id,
+        type: 'house',
+        x: spawn.x + 82,
+        y: spawn.y - 38,
+        hp: houseDef.hp,
+        maxHp: houseDef.hp,
+        radius: houseDef.radius,
+        attackCooldown: 0,
+        builtAt: this.elapsedTime,
+        lastDamagedAt: -999,
+      });
+      kingdom.stats.buildingsBuilt += 1;
 
-    this.world.markTerritoryDirty();
-    this.world.recomputeTerritory(this.kingdoms, this.buildings);
+      this.spawnUnit(kingdom, 'villager', spawn.x + 52, spawn.y + 18);
+      this.spawnUnit(kingdom, 'villager', spawn.x - 48, spawn.y + 28);
+      this.spawnUnit(kingdom, 'villager', spawn.x + 12, spawn.y + 56);
+      this.spawnUnit(kingdom, 'villager', spawn.x - 24, spawn.y + 54);
+      this.spawnUnit(kingdom, 'villager', spawn.x + 48, spawn.y + 42);
+      this.spawnUnit(kingdom, 'swordsman', spawn.x + 42, spawn.y - 40);
+      this.spawnUnit(kingdom, 'swordsman', spawn.x - 40, spawn.y - 38);
+      this.spawnUnit(kingdom, 'archer', spawn.x, spawn.y - 52);
+    } else {
+      if (catchUp) {
+        const houseDef = BUILDINGS.house;
+        this.buildings.push({
+          id: this.nextEntityId++,
+          kingdomId: id,
+          type: 'house',
+          x: spawn.x + 78,
+          y: spawn.y - 34,
+          hp: houseDef.hp,
+          maxHp: houseDef.hp,
+          radius: houseDef.radius,
+          attackCooldown: 0,
+          builtAt: this.elapsedTime,
+          lastDamagedAt: -999,
+        });
+        kingdom.stats.buildingsBuilt += 1;
+        this.spawnUnit(kingdom, 'villager', spawn.x - 28, spawn.y + 54);
+      }
+      this.spawnUnit(kingdom, 'villager', spawn.x + 52, spawn.y + 18);
+      this.spawnUnit(kingdom, 'villager', spawn.x - 46, spawn.y + 30);
+      this.spawnUnit(kingdom, 'villager', spawn.x + 12, spawn.y + 56);
+      this.spawnUnit(kingdom, 'swordsman', spawn.x + 42, spawn.y - 36);
+    }
+
+    if (!skipTerritoryRecompute) {
+      this.world.markTerritoryDirty();
+      this.world.recomputeTerritory(this.kingdoms, this.buildings);
+    }
     return kingdom;
   }
 
-  spawnAIKingdom(isInitial = false) {
-    // Fix: do not count initial match population as evolutionary renewals
+  spawnAIKingdom(isInitial = false, options = {}) {
     const bundle = isInitial && this.evolution.hallOfFame.length < 2
       ? this.evolution.createSeedBrain()
       : this.evolution.spawnNextGenome(this.kingdoms, { countRenewal: !isInitial });
 
     const name = this.pickUniqueName();
     const color = this.pickColor();
-    const kingdom = this.createKingdom({ name, color, isPlayer: false, genomeBundle: bundle });
+    const kingdom = this.createKingdom({
+      name,
+      color,
+      isPlayer: false,
+      genomeBundle: bundle,
+      skipTerritoryRecompute: Boolean(options.skipTerritoryRecompute),
+      catchUp: !isInitial && this.elapsedTime > 120,
+      warmUpDelay: isInitial ? 3.5 : 0,
+    });
 
     if (!isInitial) {
       const arch = kingdom.brain.classifyArchetype();
-      const msg = `Renovação: ${kingdom.name} (Gen ${kingdom.generation}, ${arch.name}) fundou ${kingdom.realmName}.`;
+      const msg = `Renovação: ${kingdom.name} (Gen ${kingdom.generation}, ${arch.name}) fundou ${kingdom.realmName} (Escudo ${SPAWN_SHIELD_AI}s).`;
       this.pushChronicle(msg, 'evolution');
       this.logger.recordEvent('renewal', msg, {
         kingdom: kingdom.name,
@@ -226,6 +331,7 @@ export class Simulation {
 
     const toRemove = this.kingdoms.pop();
     if (toRemove) {
+      this.kingdomById.delete(toRemove.id);
       this.buildings = this.buildings.filter((b) => b.kingdomId !== toRemove.id);
       this.units = this.units.filter((u) => u.kingdomId !== toRemove.id);
     }
@@ -239,7 +345,7 @@ export class Simulation {
     });
     this.playerKingdomId = player.id;
     this.world.recomputeTerritory(this.kingdoms, this.buildings);
-    this.pushChronicle(`${player.name} entrou no vale! [1-9] Construir · [T] Avançar Era · [N] Redes Neurais.`, 'info');
+    this.pushChronicle(`${player.name} entrou no vale com Escudo Real (${SPAWN_SHIELD_PLAYER}s)!`, 'info');
     this.logger.recordEvent('match_start', `${player.name} iniciou partida.`, { player: player.name }, 0);
     return player;
   }
@@ -256,15 +362,114 @@ export class Simulation {
 
   getPlayerKingdom() {
     if (!this.playerKingdomId) return null;
-    return this.kingdoms.find((k) => k.id === this.playerKingdomId) || null;
+    return this.kingdomById.get(this.playerKingdomId) || null;
   }
 
   getKingdom(id) {
-    return this.kingdoms.find((k) => k.id === id) || null;
+    return this.kingdomById.get(id) || null;
   }
 
   getKeep(kingdomId) {
     return this.buildings.find((b) => b.kingdomId === kingdomId && b.type === 'keep' && b.hp > 0) || null;
+  }
+
+  // ---- Diplomacy / Alliances ----
+  areAllied(idA, idB) {
+    if (!idA || !idB || idA === idB) return false;
+    return this.alliances.some(
+      (a) => a.remaining > 0 && ((a.idA === idA && a.idB === idB) || (a.idA === idB && a.idB === idA))
+    );
+  }
+
+  getAllies(kingdomId) {
+    const out = [];
+    for (const a of this.alliances) {
+      if (a.remaining <= 0) continue;
+      if (a.idA === kingdomId) out.push({ id: a.idB, remaining: a.remaining });
+      else if (a.idB === kingdomId) out.push({ id: a.idA, remaining: a.remaining });
+    }
+    return out;
+  }
+
+  proposeAlliance(proposerId, targetId, { free = false, duration = ALLIANCE_DURATION } = {}) {
+    if (proposerId === targetId) return { ok: false, reason: 'Não pode aliar consigo mesmo' };
+    const kA = this.getKingdom(proposerId);
+    const kB = this.getKingdom(targetId);
+    if (!kA || !kB || !kA.alive || !kB.alive) return { ok: false, reason: 'Reino indisponível' };
+    if (this.areAllied(proposerId, targetId)) return { ok: false, reason: 'Já são aliados' };
+
+    if (!free) {
+      if ((kA.resources.gold || 0) < ALLIANCE_COST_GOLD) {
+        return { ok: false, reason: `Requer ${ALLIANCE_COST_GOLD} ouro` };
+      }
+      kA.resources.gold -= ALLIANCE_COST_GOLD;
+    }
+
+    this.alliances.push({
+      idA: proposerId,
+      idB: targetId,
+      remaining: duration,
+      totalDuration: duration,
+    });
+
+    const msg = `Aliança firmada: ${kA.name} 🤝 ${kB.name} (${Math.round(duration)}s, +${ALLIANCE_TRADE_GOLD_RATE} ouro/s).`;
+    this.pushChronicle(msg, 'evolution');
+    this.logger.recordEvent('alliance', msg, { a: kA.name, b: kB.name, duration }, this.elapsedTime);
+    if ((kA.isPlayer || kB.isPlayer) && this.sound) this.sound.playHorn();
+    return { ok: true };
+  }
+
+  breakAlliance(idA, idB) {
+    const before = this.alliances.length;
+    this.alliances = this.alliances.filter(
+      (a) => !((a.idA === idA && a.idB === idB) || (a.idA === idB && a.idB === idA))
+    );
+    if (this.alliances.length < before) {
+      const kA = this.getKingdom(idA);
+      const kB = this.getKingdom(idB);
+      if (kA && kB) {
+        const msg = `Aliança rompida entre ${kA.name} e ${kB.name}.`;
+        this.pushChronicle(msg, 'war');
+        this.logger.recordEvent('alliance_break', msg, { a: kA.name, b: kB.name }, this.elapsedTime);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ---- Structure Repair ----
+  repairPlayerBuildings() {
+    const player = this.getPlayerKingdom();
+    if (!player || !player.alive) return { ok: false, restored: 0 };
+    return this.repairKingdomBuildings(player);
+  }
+
+  repairKingdomBuildings(kingdom) {
+    const damaged = this.buildings.filter(
+      (b) => b.kingdomId === kingdom.id && b.hp > 0 && b.hp < b.maxHp
+    );
+    if (damaged.length === 0) return { ok: false, restored: 0, reason: 'Nenhuma estrutura danificada' };
+
+    let missingTotal = 0;
+    for (const b of damaged) missingTotal += b.maxHp - b.hp;
+    const woodCost = Math.max(5, Math.ceil((missingTotal / 25) * 1));
+    const stoneCost = Math.max(2, Math.ceil((missingTotal / 25) * 0.5));
+
+    if (kingdom.resources.wood < woodCost || kingdom.resources.stone < stoneCost) {
+      return { ok: false, restored: 0, reason: `Requer ${woodCost}🪵 e ${stoneCost}🪨` };
+    }
+
+    kingdom.resources.wood -= woodCost;
+    kingdom.resources.stone -= stoneCost;
+    for (const b of damaged) {
+      b.hp = b.maxHp;
+      this.spawnParticles(b.x, b.y, '#9ee6b2', 8, 50);
+    }
+    if (kingdom.isPlayer) {
+      if (this.sound) this.sound.playBuild();
+      this.pushChronicle(`Estruturas reparadas (+${Math.round(missingTotal)} vida).`, 'info');
+    }
+    return { ok: true, restored: Math.round(missingTotal), woodCost, stoneCost };
   }
 
   getKingdomSummary(kingdomId) {
@@ -379,6 +584,7 @@ export class Simulation {
     const { nextAge, def } = check;
     spendResources(kingdom.resources, def.cost);
     kingdom.age = nextAge;
+    kingdom.aiState.savingForAge = false;
 
     const keep = this.getKeep(kingdom.id);
     if (keep) {
@@ -402,6 +608,7 @@ export class Simulation {
 
   estimateBuildingYield(type, x, y, kingdom = null) {
     const def = BUILDINGS[type];
+    const season = this.getCurrentSeason();
     const ageBonus = kingdom && AGES[kingdom.age || 1] ? AGES[kingdom.age || 1].gatherBonus : 0;
     const toolsBonus = 1 + (kingdom ? (kingdom.upgrades.ferramentas || 0) * 0.25 : 0) + ageBonus;
 
@@ -416,7 +623,7 @@ export class Simulation {
       neighbors = Math.min(def.maxNeighbors, neighbors);
       return {
         resource: 'gold',
-        rate: (def.baseGoldRate + neighbors * def.perNeighborGold) * (1 + ageBonus),
+        rate: (def.baseGoldRate + neighbors * def.perNeighborGold) * (1 + ageBonus) * season.goldMult,
         fertile: false,
         nodes: neighbors,
       };
@@ -424,7 +631,7 @@ export class Simulation {
 
     if (type === 'farm') {
       const fertile = this.world.isFertile(x, y);
-      const rate = def.baseRate * (fertile ? def.fertileMultiplier : 1) * toolsBonus;
+      const rate = def.baseRate * (fertile ? def.fertileMultiplier : 1) * toolsBonus * season.foodMult;
       return { resource: 'food', rate, fertile, nodes: 0 };
     }
     if (def.extractType && def.extractRadius) {
@@ -432,7 +639,8 @@ export class Simulation {
         def.maxNodeBonus || 5,
         this.world.countNodesNear(x, y, def.extractType, def.extractRadius)
       );
-      const rate = (def.baseRate + count * def.perNodeRate) * toolsBonus;
+      const seasonMult = def.extractType === 'gold' ? season.goldMult : def.extractType === 'food' ? season.foodMult : 1;
+      const rate = (def.baseRate + count * def.perNodeRate) * toolsBonus * seasonMult;
       return { resource: def.extractType, rate, fertile: false, nodes: count };
     }
     return null;
@@ -503,6 +711,7 @@ export class Simulation {
       radius: def.radius,
       attackCooldown: 0,
       builtAt: this.elapsedTime,
+      lastDamagedAt: -999,
     };
 
     this.buildings.push(building);
@@ -669,7 +878,7 @@ export class Simulation {
     let nearest = null;
     let bestD = Infinity;
     for (const k of this.kingdoms) {
-      if (!k.alive || k.id === p.id) continue;
+      if (!k.alive || k.id === p.id || this.areAllied(p.id, k.id)) continue;
       const ok = this.getKeep(k.id);
       if (!ok) continue;
       const d = Math.hypot(ok.x - keep.x, ok.y - keep.y);
@@ -707,11 +916,20 @@ export class Simulation {
     return { removed: weakest, heir, snapshot };
   }
 
+  pruneDeadKingdoms() {
+    const dead = this.kingdoms.filter((k) => !k.alive);
+    if (dead.length <= 20) return;
+    const removeIds = new Set(dead.slice(0, dead.length - 20).map((k) => k.id));
+    this.kingdoms = this.kingdoms.filter((k) => !removeIds.has(k.id));
+    for (const id of removeIds) this.kingdomById.delete(id);
+  }
+
   eliminateKingdom(victim, attacker = null, reason = 'conquistado') {
     if (!victim.alive) return;
     victim.alive = false;
 
     this.evolution.recordKingdomResult(victim);
+    this.alliances = this.alliances.filter((a) => a.idA !== victim.id && a.idB !== victim.id);
 
     for (const b of this.buildings) {
       if (b.kingdomId === victim.id && b.hp > 0) {
@@ -735,6 +953,8 @@ export class Simulation {
       this.pushChronicle(msg, 'evolution');
       this.logger.recordEvent('elimination', msg, { victim: victim.name, victimGen: victim.generation, fitness: victim.fitness }, this.elapsedTime);
     }
+
+    this.pruneDeadKingdoms();
 
     if (victim.isPlayer) {
       this.gameOver = true;
@@ -789,10 +1009,11 @@ export class Simulation {
       if (multTable[key]) dmg *= multTable[key];
     }
 
-    // Home-territory defense morale bonus
+    // Home-territory defense morale bonus (+ seasonal winter bonus)
     const ownerAtTarget = this.world.getOwnerAt(target.x, target.y);
     if (ownerAtTarget === target.kingdomId) {
-      dmg *= HOME_TERRITORY_DEFENSE_MULT;
+      const winterExtra = this.getCurrentSeason().homeDefenseBonus || 0;
+      dmg *= Math.max(0.65, HOME_TERRITORY_DEFENSE_MULT - winterExtra);
     }
     return dmg;
   }
@@ -812,6 +1033,58 @@ export class Simulation {
   fixedUpdate(dt) {
     this.elapsedTime += dt;
     this.world.update(dt);
+
+    // Tick spawn shields
+    for (const k of this.kingdoms) {
+      if (k.alive && k.spawnShieldTimer > 0) {
+        k.spawnShieldTimer = Math.max(0, k.spawnShieldTimer - dt);
+      }
+    }
+
+    // Tick alliances & grant trade income
+    for (const a of this.alliances) {
+      a.remaining -= dt;
+      if (a.remaining > 0) {
+        const kA = this.getKingdom(a.idA);
+        const kB = this.getKingdom(a.idB);
+        if (kA && kA.alive) this.addResource(kA, 'gold', ALLIANCE_TRADE_GOLD_RATE * dt);
+        if (kB && kB.alive) this.addResource(kB, 'gold', ALLIANCE_TRADE_GOLD_RATE * dt);
+      }
+    }
+    const expired = this.alliances.filter((a) => a.remaining <= 0);
+    if (expired.length > 0) {
+      this.alliances = this.alliances.filter((a) => a.remaining > 0);
+    }
+
+    // Seasonal cycle
+    this.seasonTimer += dt;
+    if (this.seasonTimer >= SEASON_DURATION) {
+      this.seasonTimer = 0;
+      this.seasonIndex = (this.seasonIndex + 1) % SEASONS.length;
+      const s = this.getCurrentSeason();
+      const msg = `Estação mudou: ${s.icon} ${s.name} — ${s.desc}`;
+      this.pushChronicle(msg, 'info');
+      this.logger.recordEvent('season', msg, { season: s.id, name: s.name }, this.elapsedTime);
+    }
+
+    // Relic Shrine income & count
+    for (const k of this.kingdoms) k.shrinesOwned = 0;
+    for (const shrine of this.world.shrines) {
+      if (shrine.ownerId) {
+        const owner = this.getKingdom(shrine.ownerId);
+        if (owner && owner.alive) {
+          owner.shrinesOwned += 1;
+          this.addResource(owner, 'gold', SHRINE_GOLD_RATE * dt);
+        }
+      }
+    }
+
+    // Anti-snowball AI diplomacy every 25s
+    this.diplomacyTimer += dt;
+    if (this.diplomacyTimer >= 25) {
+      this.diplomacyTimer = 0;
+      this.tryAIDiplomacy();
+    }
 
     this.updateBuildings(dt);
     this.updateUnits(dt);
@@ -876,7 +1149,8 @@ export class Simulation {
     if (this.playerKingdomId && !this.gameOver) {
       const player = this.getPlayerKingdom();
       const totalCells = this.world.gridSize * this.world.gridSize;
-      if (player && player.alive && player.territoryCells >= totalCells * 0.52) {
+      const livingEnemies = this.kingdoms.filter((k) => k.alive && !k.isPlayer).length;
+      if (player && player.alive && (player.territoryCells >= totalCells * VICTORY_TERRITORY_RATIO || livingEnemies === 0)) {
         this.gameOver = true;
         this.gameResult = 'victory';
         this.logger.endedAt = new Date().toISOString();
@@ -886,16 +1160,37 @@ export class Simulation {
     }
   }
 
+  tryAIDiplomacy() {
+    const livingAI = this.kingdoms.filter((k) => !k.isPlayer && k.alive);
+    if (livingAI.length < 3) return;
+    livingAI.sort((a, b) => b.fitness - a.fitness);
+    const leader = livingAI[0];
+    const weaker = livingAI.slice(1).filter((k) => k.fitness * 2.0 < leader.fitness);
+    if (weaker.length >= 2) {
+      const a = weaker[Math.floor(Math.random() * weaker.length)];
+      const b = weaker.find((k) => k.id !== a.id && !this.areAllied(a.id, k.id));
+      if (b && this.getAllies(a.id).length < 1 && this.getAllies(b.id).length < 1) {
+        this.proposeAlliance(a.id, b.id, { free: true, duration: 75 });
+      }
+    }
+  }
+
   updateBuildings(dt) {
+    const goldMult = this.getCurrentSeason().goldMult;
     for (const b of this.buildings) {
       if (b.hp <= 0) continue;
       const kingdom = this.getKingdom(b.kingdomId);
       if (!kingdom || !kingdom.alive) continue;
 
+      // Gentle auto-repair out of combat (after 8s without damage)
+      if (b.hp < b.maxHp && this.elapsedTime - (b.lastDamagedAt ?? -999) > 8) {
+        b.hp = Math.min(b.maxHp, b.hp + 6 * dt);
+      }
+
       const def = BUILDINGS[b.type];
 
       if (def.passiveGold) {
-        this.addResource(kingdom, 'gold', def.passiveGold * dt);
+        this.addResource(kingdom, 'gold', def.passiveGold * goldMult * dt);
       }
 
       if (def.extractType || b.type === 'market') {
@@ -932,7 +1227,6 @@ export class Simulation {
       const def = UNITS[u.type];
       u.attackCooldown -= dt;
 
-      // Net military food upkeep tracked accurately in rateAccum.food
       if (def.upkeep > 0) {
         const consumed = def.upkeep * dt;
         kingdom.resources.food = Math.max(0, kingdom.resources.food - consumed);
@@ -949,25 +1243,49 @@ export class Simulation {
       u.y = Math.max(24, Math.min(WORLD_SIZE - 24, u.y));
     }
 
-    for (let i = 0; i < this.units.length; i++) {
-      const a = this.units[i];
+    // Spatial hash grid separation (O(U) instead of O(U²))
+    const cell = 120;
+    const grid = new Map();
+    for (const u of this.units) {
+      if (u.hp <= 0) continue;
+      const cx = Math.floor(u.x / cell);
+      const cy = Math.floor(u.y / cell);
+      const key = `${cx},${cy}`;
+      let list = grid.get(key);
+      if (!list) {
+        list = [];
+        grid.set(key, list);
+      }
+      list.push(u);
+    }
+
+    for (const a of this.units) {
       if (a.hp <= 0) continue;
-      for (let j = i + 1; j < this.units.length; j++) {
-        const b = this.units[j];
-        if (b.hp <= 0) continue;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const minD = a.radius + b.radius + 1;
-        const dSq = dx * dx + dy * dy;
-        if (dSq > 0.001 && dSq < minD * minD) {
-          const d = Math.sqrt(dSq);
-          const push = (minD - d) * 0.28;
-          const nx = dx / d;
-          const ny = dy / d;
-          a.x -= nx * push;
-          a.y -= ny * push;
-          b.x += nx * push;
-          b.y += ny * push;
+      const cx = Math.floor(a.x / cell);
+      const cy = Math.floor(a.y / cell);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const list = grid.get(`${cx + dx},${cy + dy}`);
+          if (!list) continue;
+          for (const b of list) {
+            if (b.id <= a.id || b.hp <= 0) continue;
+            const ddx = b.x - a.x;
+            const ddy = b.y - a.y;
+            const minD = a.radius + b.radius + 1;
+            const dSq = ddx * ddx + ddy * ddy;
+            if (dSq > 0.001 && dSq < minD * minD) {
+              const d = Math.sqrt(dSq);
+              // Gentle push so gathering villagers don't bump each other off resources
+              const pushFactor = a.type === 'villager' && b.type === 'villager' ? 0.14 : 0.28;
+              const push = (minD - d) * pushFactor;
+              const nx = ddx / d;
+              const ny = ddy / d;
+              a.x -= nx * push;
+              a.y -= ny * push;
+              b.x += nx * push;
+              b.y += ny * push;
+            }
+          }
         }
       }
     }
@@ -980,6 +1298,7 @@ export class Simulation {
       return;
     }
 
+    const season = this.getCurrentSeason();
     const ageBonus = AGES[kingdom.age || 1]?.gatherBonus || 0;
     const toolsMult = 1 + (kingdom.upgrades.ferramentas || 0) * 0.25 + ageBonus;
 
@@ -988,7 +1307,6 @@ export class Simulation {
       node = this.world.nodes.find((n) => n.id === u.gatherNodeId && n.amount > 0) || null;
     }
 
-    // Bug fix: never overwrite cargo type — return partial load if current node depleted
     const mustReturn =
       u.carryAmount >= def.carryCap ||
       (u.carryAmount > 0.5 && u.carryType && !node);
@@ -1032,11 +1350,11 @@ export class Simulation {
     const arrived = this.moveToward(u, node.x, node.y, def.speed, dt, node.radius + u.radius + 8);
     if (arrived) {
       if (u.carryAmount > 0.5 && u.carryType && u.carryType !== node.type) {
-        // Safely wait to return mismatch load before switching
         u.gatherNodeId = null;
         return;
       }
-      const amt = Math.min(def.gatherRate * toolsMult * dt, node.amount, def.carryCap - u.carryAmount);
+      const seasonMult = node.type === 'food' ? season.foodMult : node.type === 'gold' ? season.goldMult : 1;
+      const amt = Math.min(def.gatherRate * toolsMult * seasonMult * dt, node.amount, def.carryCap - u.carryAmount);
       node.amount -= amt;
       u.carryType = node.type;
       u.carryAmount += amt;
@@ -1047,7 +1365,8 @@ export class Simulation {
     const hungry = kingdom.resources.food <= 0;
     const moveSpeed = def.speed * (hungry ? 0.78 : 1);
     const forgeMult = 1 + (kingdom.upgrades.forja || 0) * 0.2;
-    const attackDmg = def.attack * forgeMult * (hungry ? 0.85 : 1);
+    const shrineMult = 1 + (kingdom.shrinesOwned || 0) * SHRINE_ATTACK_BONUS;
+    const attackDmg = def.attack * forgeMult * shrineMult * (hungry ? 0.85 : 1);
 
     if (u.order && u.order.type === 'move') {
       const arrived = this.moveToward(u, u.order.x, u.order.y, moveSpeed, dt);
@@ -1055,7 +1374,6 @@ export class Simulation {
       return;
     }
 
-    // Explicit focused attack order
     let target = null;
     let targetIsBuilding = false;
     if (u.order && u.order.type === 'attackTarget') {
@@ -1065,14 +1383,14 @@ export class Simulation {
       } else {
         target = this.units.find((t) => t.id === u.order.targetId && t.hp > 0);
       }
-      if (!target) {
+      if (!target || this.areAllied(kingdom.id, target.kingdomId)) {
+        target = null;
         u.order = null;
       }
     }
 
     if (!target) {
       const aggroRange = u.order && u.order.type === 'attackMove' ? 245 : 215;
-      // Siege catapults prioritize buildings when in range
       if (def.siege) {
         target = this.findNearestEnemyBuilding(u.x, u.y, kingdom.id, aggroRange + 40);
         targetIsBuilding = Boolean(target);
@@ -1196,12 +1514,11 @@ export class Simulation {
             const finalDmg = this.computeCombatDamage(p.attackerType, p.damage, target, p.targetIsBuilding);
             this.applyDamage(attacker, target, finalDmg, p.targetIsBuilding);
           }
-          // Siege AoE splash damage
           if (p.splashRadius > 0) {
             this.spawnParticles(p.tx, p.ty, '#e89038', 14, 90);
             const sSq = p.splashRadius * p.splashRadius;
             for (const u of this.units) {
-              if (u.hp <= 0 || u.kingdomId === attacker.id) continue;
+              if (u.hp <= 0 || u.kingdomId === attacker.id || this.areAllied(attacker.id, u.kingdomId)) continue;
               if (!p.targetIsBuilding && target && u.id === target.id) continue;
               if (distSq(u.x, u.y, p.tx, p.ty) <= sSq) {
                 const splashDmg = this.computeCombatDamage(p.attackerType, p.damage * p.splashRatio, u, false);
@@ -1209,7 +1526,7 @@ export class Simulation {
               }
             }
             for (const b of this.buildings) {
-              if (b.hp <= 0 || b.kingdomId === attacker.id) continue;
+              if (b.hp <= 0 || b.kingdomId === attacker.id || this.areAllied(attacker.id, b.kingdomId)) continue;
               if (p.targetIsBuilding && target && b.id === target.id) continue;
               if (distSq(b.x, b.y, p.tx, p.ty) <= (p.splashRadius + b.radius) ** 2) {
                 const splashDmg = this.computeCombatDamage(p.attackerType, p.damage * p.splashRatio, b, true);
@@ -1228,12 +1545,34 @@ export class Simulation {
   }
 
   applyDamage(attackerKingdom, target, amount, isBuilding = false) {
-    if (!target || target.hp <= 0) return;
+    if (!target || target.hp <= 0 || !attackerKingdom) return;
+    if (this.areAllied(attackerKingdom.id, target.kingdomId)) return;
+
+    const victimKingdom = this.getKingdom(target.kingdomId);
+    // Spawn protection shield blocks damage inside/near the victim's own territory
+    if (victimKingdom && victimKingdom.spawnShieldTimer > 0) {
+      const ownerAtTarget = this.world.getOwnerAt(target.x, target.y);
+      if (isBuilding || ownerAtTarget === victimKingdom.id) {
+        return;
+      }
+    }
+
+    // Shield breaks early if a shielded kingdom aggressively attacks outside its own territory
+    if (attackerKingdom.spawnShieldTimer > 0 && victimKingdom) {
+      const ownerAtTarget = this.world.getOwnerAt(target.x, target.y);
+      if (ownerAtTarget !== attackerKingdom.id) {
+        attackerKingdom.spawnShieldTimer = 0;
+        if (attackerKingdom.isPlayer) {
+          this.pushChronicle('Escudo de Fundação quebrado ao atacar fora do território!', 'war');
+        }
+      }
+    }
+
     target.hp -= amount;
+    if (isBuilding) target.lastDamagedAt = this.elapsedTime;
     this.spawnParticles(target.x, target.y, isBuilding ? '#d8b589' : '#d9534f', 3, 40);
 
     if (target.hp <= 0) {
-      const victimKingdom = this.getKingdom(target.kingdomId);
       if (isBuilding) {
         attackerKingdom.stats.razed += 1;
         this.spawnParticles(target.x, target.y, '#7a6352', 14, 75);
@@ -1275,6 +1614,9 @@ export class Simulation {
     let bestD = range * range;
     for (const u of this.units) {
       if (u.hp <= 0 || u.kingdomId === myKingdomId) continue;
+      if (this.areAllied(myKingdomId, u.kingdomId)) continue;
+      const uk = this.getKingdom(u.kingdomId);
+      if (uk && uk.spawnShieldTimer > 0 && this.world.getOwnerAt(u.x, u.y) === uk.id) continue;
       const d = distSq(x, y, u.x, u.y);
       if (d < bestD) {
         bestD = d;
@@ -1289,6 +1631,9 @@ export class Simulation {
     let bestD = range * range;
     for (const b of this.buildings) {
       if (b.hp <= 0 || b.kingdomId === myKingdomId) continue;
+      if (this.areAllied(myKingdomId, b.kingdomId)) continue;
+      const bk = this.getKingdom(b.kingdomId);
+      if (bk && bk.spawnShieldTimer > 0) continue;
       const d = distSq(x, y, b.x, b.y);
       if (d < bestD) {
         bestD = d;
@@ -1338,6 +1683,7 @@ export class Simulation {
         k.stats.razed * 90 +
         upgradeSum * 75 +
         ((k.age || 1) - 1) * 140 +
+        (k.shrinesOwned || 0) * 450 +
         k.stats.survivalTime * 0.8
       );
     }

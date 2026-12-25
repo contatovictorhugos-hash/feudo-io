@@ -4,7 +4,16 @@ Jogo `.io` de **city-builder medieval e estratégia em tempo real** inspirado em
 
 ## Recursos principais
 
-- **City-builder, extração e território orgânico**: mapa `3200 × 3200` com florestas regeneráveis, frutas, pedreiras, veios de ouro concentrados no centro disputado, solo fértil (`+40%` na Fazenda) e fronteiras orgânicas expandidas por Castelos e Torres de Vigia.
+- **City-builder, extração e território orgânico**: mapa amplo **`5200 × 5200`** (`80×80` células) com florestas regeneráveis, frutas, pedreiras, veios de ouro concentrados no centro disputado, solo fértil (`+40%` na Fazenda), **Escudo de Fundação** (`60s` jogador / `45s` IAs renovadas) e placas de nome permanentes sobre os Castelos.
+- **Início soberano do jogador**: o jogador começa com recursos reforçados (`280🪵 / 170🪨 / 240🌾 / 130🪙`), **1 Casa grátis**, **5 Aldeões + 2 Espadachins + 1 Arqueiro** e `60s` de proteção inicial.
+- **Diplomacia, Relíquias e Estações**:
+  - **Alianças temporárias** (`🤝` no Observatório Neural, `60🪙`, `90s`): evitam fogo amigo, traçam rotas comerciais douradas e geram `+1,2 ouro/s` para ambos. IAs mais fracas também formam alianças dinâmicas anti-snowball.
+  - **3 Santuários de Relíquia** neutros disputáveis no mapa: `+2,5 ouro/s`, `+10%` ataque militar e `+450` aptidão por relíquia controlada.
+  - **Estações do Vale**: ciclo entre *Primavera*, *Colheita Farta*, *Febre do Ouro* e *Inverno Rigoroso*.
+- **Reparo de estruturas (`K`) e Observatório Neural (`N`) em 3 abas**:
+  - **Cérebro**: rede `14 → 12 → 9` ao vivo, nome completo da IA, botão de aliança, tendências e decisões.
+  - **Evolução**: gráfico de aptidão, Meta dos Arquétipos, Hall da Fama, mutação, renovação forçada e exportação `.json`.
+  - **Diagnóstico**: **Comparador Genético de Cérebros** (`Divergência Genética %` entre duas IAs) e **Saúde da Partida** em tempo real.
 - **Eras medievais (I → III)**:
   - **Era I (Aldeia Feudal)**: base econômica, Casas, Serraria, Fazenda, Pedreira, Mina, Quartel, Torre e Ferreiro.
   - **Era II (Vila Fortificada)**: libera **Mercado** (`9`), bônus global de `+15%` na coleta e fortalece o Castelo.
@@ -37,7 +46,8 @@ Jogo `.io` de **city-builder medieval e estratégia em tempo real** inspirado em
 | `T` | Avançar Era |
 | `U` | Abrir aprimoramentos do Ferreiro |
 | `F / G / H` | Selecionar Exército / Atacar mais próximo / Defender Castelo |
-| `N` | Abrir/fechar **Observatório Neural** |
+| `K` | Reparar todas as estruturas danificadas |
+| `N` | Abrir/fechar **Observatório Neural** (Cérebro, Evolução, Diagnóstico) |
 | `Espaço` | Centralizar no Castelo |
 
 ## Como executar

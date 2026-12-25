@@ -92,6 +92,14 @@
           <small id="resGenBadge">Era I · Gen 1</small>
         </div>
       </div>
+      <div class="res-divider"></div>
+      <div class="res-item" id="seasonItem" title="Estação atual do vale">
+        <span class="res-icon" id="seasonIcon">🌿</span>
+        <div>
+          <strong id="seasonName">Primavera</strong>
+          <small id="shieldBadge" class="shield-text">🛡️ 60s</small>
+        </div>
+      </div>
     </div>
 
     <!-- Top Center: Chronicle & Speed badge -->
@@ -157,6 +165,11 @@
           <span class="dock-label">Defend.</span>
           <kbd>H</kbd>
         </button>
+        <button id="repairBtn" class="dock-btn utility-btn" title="Reparar todas as estruturas danificadas (K)">
+          <span class="dock-icon">🔧</span>
+          <span class="dock-label">Repar.</span>
+          <kbd>K</kbd>
+        </button>
         <button id="autoVillagerBtn" class="dock-btn utility-btn active" title="Crescimento automático de aldeões">
           <span class="dock-icon">🧑‍🌾</span>
           <span class="dock-label">Auto</span>
@@ -184,9 +197,10 @@
         <button id="closeNeuralBtn" class="btn-mini" title="Fechar (N)">✕</button>
       </div>
 
-      <div class="drawer-tabs">
-        <button id="tabBrain" class="tab-btn active">Cérebro ao Vivo</button>
-        <button id="tabEvo" class="tab-btn">Evolução & Renovação</button>
+      <div class="drawer-tabs drawer-tabs-3">
+        <button id="tabBrain" class="tab-btn active">Cérebro</button>
+        <button id="tabEvo" class="tab-btn">Evolução</button>
+        <button id="tabDiag" class="tab-btn">Diagnóstico</button>
       </div>
 
       <!-- Tab 1: Live Brain -->
@@ -198,6 +212,11 @@
         </div>
 
         <div id="aiSummaryCard" class="ai-summary-card">
+          <div class="ai-name-row">
+            <span id="aiColorDot" class="lb-dot"></span>
+            <strong id="aiNameHeading">—</strong>
+            <button id="allianceBtn" class="btn-mini hidden" title="Propor aliança comercial (60 ouro, 90s)">🤝 Aliança</button>
+          </div>
           <div class="ai-summary-top">
             <span id="aiArchetypeBadge" class="archetype-badge">♟️ Estrategista</span>
             <span id="aiGenBadge" class="gen-badge">Gen 1</span>
@@ -287,6 +306,24 @@
         <div class="section-block">
           <div class="section-label">Hall da Fama (Melhores Cérebros)</div>
           <div id="hallOfFameList" class="hof-list"></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Diagnostics & Genetic Comparator -->
+      <div id="paneDiag" class="drawer-pane hidden">
+        <div class="section-block">
+          <div class="section-label">Comparador Genético de Cérebros</div>
+          <div class="compare-selectors">
+            <select id="compareSelectA" class="ai-select"></select>
+            <span>×</span>
+            <select id="compareSelectB" class="ai-select"></select>
+          </div>
+          <div id="compareResult" class="compare-result"></div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-label">Saúde da Partida (Ao Vivo)</div>
+          <div id="liveDiagnosticsList" class="hof-list"></div>
         </div>
       </div>
     </aside>

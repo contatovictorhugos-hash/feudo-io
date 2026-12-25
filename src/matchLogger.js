@@ -122,6 +122,8 @@ export class MatchLogger {
       stalledAIs,
       averageAiSurvivalSeconds: avgSurvival,
       totalRenewalsGlobal: sim.evolution.totalRenewals,
+      activeAlliances: sim.alliances ? sim.alliances.length : 0,
+      currentSeason: sim.getCurrentSeason ? sim.getCurrentSeason().name : 'Primavera',
       balanceWarnings,
       bestGenomeSummary: sim.evolution.hallOfFame[0]
         ? {
@@ -152,6 +154,8 @@ export class MatchLogger {
         mutationRate: sim.evolution.mutationRate,
         onlineLearning: sim.evolution.onlineLearning,
       },
+      season: sim.getCurrentSeason ? sim.getCurrentSeason().name : 'Primavera',
+      alliancesCount: sim.alliances ? sim.alliances.length : 0,
       kingdoms: sim.kingdoms.map((k) => ({
         id: k.id,
         name: k.name,

@@ -1,5 +1,6 @@
 import {
   AGES,
+  ALLIANCE_COST_GOLD,
   BUILDINGS,
   BUILDABLE_ORDER,
   UNITS,
@@ -11,6 +12,7 @@ import {
   getUpgradeCost,
   formatCost,
 } from './config.js';
+import { NeuralNetwork } from './nn.js';
 import { NeuralVisualizer } from './nnVisualizer.js';
 
 export class UIController {
@@ -44,6 +46,10 @@ export class UIController {
       resArmy: document.getElementById('resArmy'),
       resTerritory: document.getElementById('resTerritory'),
       resGenBadge: document.getElementById('resGenBadge'),
+      seasonIcon: document.getElementById('seasonIcon'),
+      seasonName: document.getElementById('seasonName'),
+      shieldBadge: document.getElementById('shieldBadge'),
+      seasonItem: document.getElementById('seasonItem'),
 
       chronicleFeed: document.getElementById('chronicleFeed'),
       speedIndicator: document.getElementById('speedIndicator'),
@@ -63,6 +69,7 @@ export class UIController {
       selectArmyBtn: document.getElementById('selectArmyBtn'),
       attackNearestBtn: document.getElementById('attackNearestBtn'),
       defendKeepBtn: document.getElementById('defendKeepBtn'),
+      repairBtn: document.getElementById('repairBtn'),
       autoVillagerBtn: document.getElementById('autoVillagerBtn'),
 
       upgradePopover: document.getElementById('upgradePopover'),
@@ -74,12 +81,17 @@ export class UIController {
       closeNeuralBtn: document.getElementById('closeNeuralBtn'),
       tabBrain: document.getElementById('tabBrain'),
       tabEvo: document.getElementById('tabEvo'),
+      tabDiag: document.getElementById('tabDiag'),
       paneBrain: document.getElementById('paneBrain'),
       paneEvo: document.getElementById('paneEvo'),
+      paneDiag: document.getElementById('paneDiag'),
 
       aiSelect: document.getElementById('aiSelect'),
       followAiBtn: document.getElementById('followAiBtn'),
       overlayToggleBtn: document.getElementById('overlayToggleBtn'),
+      aiColorDot: document.getElementById('aiColorDot'),
+      aiNameHeading: document.getElementById('aiNameHeading'),
+      allianceBtn: document.getElementById('allianceBtn'),
       aiArchetypeBadge: document.getElementById('aiArchetypeBadge'),
       aiGenBadge: document.getElementById('aiGenBadge'),
       aiLineageText: document.getElementById('aiLineageText'),
@@ -89,6 +101,11 @@ export class UIController {
       aiAction: document.getElementById('aiAction'),
       tendencyBars: document.getElementById('tendencyBars'),
       decisionLog: document.getElementById('decisionLog'),
+
+      compareSelectA: document.getElementById('compareSelectA'),
+      compareSelectB: document.getElementById('compareSelectB'),
+      compareResult: document.getElementById('compareResult'),
+      liveDiagnosticsList: document.getElementById('liveDiagnosticsList'),
 
       evoGen: document.getElementById('evoGen'),
       evoRenewals: document.getElementById('evoRenewals'),
@@ -225,6 +242,7 @@ export class UIController {
     this.el.selectArmyBtn.addEventListener('click', () => this.callbacks.onSelectArmy());
     this.el.attackNearestBtn.addEventListener('click', () => this.sim.commandPlayerAttackNearest());
     this.el.defendKeepBtn.addEventListener('click', () => this.sim.commandPlayerDefendKeep());
+    this.el.repairBtn.addEventListener('click', () => this.sim.repairPlayerBuildings());
 
     this.el.autoVillagerBtn.addEventListener('click', () => {
       const p = this.sim.getPlayerKingdom();
@@ -236,6 +254,23 @@ export class UIController {
     // Drawer tabs
     this.el.tabBrain.addEventListener('click', () => this.switchDrawerTab('brain'));
     this.el.tabEvo.addEventListener('click', () => this.switchDrawerTab('evo'));
+    this.el.tabDiag.addEventListener('click', () => this.switchDrawerTab('diag'));
+
+    this.el.allianceBtn.addEventListener('click', () => {
+      const player = this.sim.getPlayerKingdom();
+      const targetId = this.state.inspectedKingdomId;
+      if (!player || !targetId) return;
+      if (this.sim.areAllied(player.id, targetId)) {
+        this.sim.breakAlliance(player.id, targetId);
+      } else {
+        const res = this.sim.proposeAlliance(player.id, targetId);
+        if (!res.ok) this.sim.pushChronicle(`Aliança: ${res.reason}.`, 'info');
+      }
+      this.updateNeuralDrawer();
+    });
+
+    this.el.compareSelectA.addEventListener('change', () => this.updateNeuralDrawer());
+    this.el.compareSelectB.addEventListener('change', () => this.updateNeuralDrawer());
 
     this.el.aiSelect.addEventListener('change', () => {
       const id = Number(this.el.aiSelect.value);
@@ -372,8 +407,10 @@ export class UIController {
     this.state.neuralTab = tab;
     this.el.tabBrain.classList.toggle('active', tab === 'brain');
     this.el.tabEvo.classList.toggle('active', tab === 'evo');
+    this.el.tabDiag.classList.toggle('active', tab === 'diag');
     this.el.paneBrain.classList.toggle('hidden', tab !== 'brain');
     this.el.paneEvo.classList.toggle('hidden', tab !== 'evo');
+    this.el.paneDiag.classList.toggle('hidden', tab !== 'diag');
     this.updateNeuralDrawer();
   }
 
@@ -476,6 +513,16 @@ export class UIController {
       const eraRoman = AGES[player.age || 1]?.roman || 'I';
       this.el.resGenBadge.textContent = `Era ${eraRoman} · Gen ${this.sim.evolution.generation}`;
 
+      const season = this.sim.getCurrentSeason();
+      this.el.seasonIcon.textContent = season.icon;
+      this.el.seasonName.textContent = season.name;
+      this.el.seasonItem.title = `${season.name}: ${season.desc}`;
+      if (player.spawnShieldTimer > 0) {
+        this.el.shieldBadge.textContent = `🛡️ ${Math.ceil(player.spawnShieldTimer)}s`;
+      } else {
+        this.el.shieldBadge.textContent = player.shrinesOwned > 0 ? `✦ ${player.shrinesOwned} relíq.` : 'Sem escudo';
+      }
+
       // Advance Age button state
       const ageCheck = this.sim.canAdvanceAge(player);
       const nextAge = (player.age || 1) + 1;
@@ -533,7 +580,7 @@ export class UIController {
           <span class="lb-dot" style="background:${k.color.primary}"></span>
           <span class="lb-name">${k.name}</span>
         </div>
-        <span class="lb-meta">${k.isPlayer ? '👑' : `${row.archetype.icon}G${k.generation}`} · ${row.territoryPct}%</span>
+        <span class="lb-meta">${k.isPlayer ? '👑' : `${this.sim.areAllied(this.sim.playerKingdomId, k.id) ? '🤝' : ''}${row.archetype.icon}G${k.generation}`} · ${row.territoryPct}%</span>
       `;
       el.addEventListener('click', () => {
         if (!k.isPlayer) {
@@ -583,10 +630,25 @@ export class UIController {
     if (this.state.neuralTab === 'brain' && ai && ai.brain) {
       const arch = ai.brain.classifyArchetype();
       const totalCells = this.sim.world.gridSize * this.sim.world.gridSize;
+      const eraRoman = AGES[ai.age || 1]?.roman || 'I';
+      const player = this.sim.getPlayerKingdom();
+
+      this.el.aiColorDot.style.background = ai.color.primary;
+      this.el.aiNameHeading.textContent = `${ai.name} — ${ai.realmName} (Era ${eraRoman})`;
+      if (player && player.alive && !this.sim.spectatorMode) {
+        this.el.allianceBtn.classList.remove('hidden');
+        const allied = this.sim.areAllied(player.id, ai.id);
+        this.el.allianceBtn.textContent = allied ? '💔 Romper' : `🤝 Aliança (${ALLIANCE_COST_GOLD}🪙)`;
+        this.el.allianceBtn.classList.toggle('active', allied);
+      } else {
+        this.el.allianceBtn.classList.add('hidden');
+      }
 
       this.el.aiArchetypeBadge.textContent = `${arch.icon} ${arch.name}`;
       this.el.aiArchetypeBadge.style.color = arch.color;
-      this.el.aiGenBadge.textContent = `Gen ${ai.generation}`;
+      this.el.aiGenBadge.textContent = ai.spawnShieldTimer > 0
+        ? `🛡️ ${Math.ceil(ai.spawnShieldTimer)}s · Gen ${ai.generation}`
+        : `Gen ${ai.generation}`;
       this.el.aiLineageText.textContent = `Linhagem: ${ai.lineage}`;
       this.el.aiFitness.textContent = String(ai.fitness);
       this.el.aiKills.textContent = String(ai.stats.kills);
@@ -673,6 +735,80 @@ export class UIController {
           `;
           this.el.hallOfFameList.appendChild(row);
         });
+      }
+    }
+
+    if (this.state.neuralTab === 'diag') {
+      // Populate Brain Comparator dropdowns
+      const syncSelect = (sel, fallbackIdx) => {
+        const cur = Array.from(sel.options).map((o) => Number(o.value));
+        const ids = ais.map((a) => a.id);
+        if (cur.length !== ids.length || cur.some((id, i) => id !== ids[i])) {
+          const prevVal = Number(sel.value);
+          sel.innerHTML = '';
+          ais.forEach((a) => {
+            const opt = document.createElement('option');
+            opt.value = String(a.id);
+            opt.textContent = `${a.name} (G${a.generation})`;
+            sel.appendChild(opt);
+          });
+          if (ids.includes(prevVal)) sel.value = String(prevVal);
+          else if (ais[fallbackIdx]) sel.value = String(ais[fallbackIdx].id);
+        }
+      };
+      syncSelect(this.el.compareSelectA, 0);
+      syncSelect(this.el.compareSelectB, Math.min(1, ais.length - 1));
+
+      const aiA = ais.find((a) => a.id === Number(this.el.compareSelectA.value));
+      const aiB = ais.find((a) => a.id === Number(this.el.compareSelectB.value));
+      if (aiA && aiB && aiA.brain && aiB.brain) {
+        const dist = NeuralNetwork.geneticDistance(aiA.brain, aiB.brain);
+        const tA = aiA.brain.computeTendencies();
+        const tB = aiB.brain.computeTendencies();
+        this.el.compareResult.innerHTML = `
+          <div class="compare-dist-badge">Divergência Genética: ${dist}%</div>
+          <div class="compare-grid">
+            <strong style="color:${aiA.color.light}">${aiA.name}</strong>
+            <span class="lbl">IA</span>
+            <strong style="color:${aiB.color.light}">${aiB.name}</strong>
+            <span>${aiA.fitness}</span><span class="lbl">Aptidão</span><span>${aiB.fitness}</span>
+            <span>Era ${AGES[aiA.age || 1]?.roman}</span><span class="lbl">Era</span><span>Era ${AGES[aiB.age || 1]?.roman}</span>
+            <span>${tA.militarismo}%</span><span class="lbl">Militarismo</span><span>${tB.militarismo}%</span>
+            <span>${tA.economia}%</span><span class="lbl">Economia</span><span>${tB.economia}%</span>
+            <span>${tA.expansao}%</span><span class="lbl">Expansão</span><span>${tB.expansao}%</span>
+            <span>${tA.defesa}%</span><span class="lbl">Defesa</span><span>${tB.defesa}%</span>
+            <span>${tA.tecnologia}%</span><span class="lbl">Tecnologia</span><span>${tB.tecnologia}%</span>
+          </div>
+        `;
+      } else {
+        this.el.compareResult.textContent = 'Aguardando pelo menos 2 IAs vivas para comparar.';
+      }
+
+      // Live diagnostics summary
+      const diag = this.sim.logger.computeDiagnostics(this.sim);
+      const season = this.sim.getCurrentSeason();
+      const rows = [
+        { k: 'Estação Atual', v: `${season.icon} ${season.name}` },
+        { k: 'Sobrevivência Média IA', v: `${diag.averageAiSurvivalSeconds}s` },
+        { k: 'Alianças Ativas', v: String(diag.activeAlliances) },
+        { k: 'IAs Estagnadas (>50s, ≤2 edif.)', v: String(diag.stalledAIs.length) },
+        { k: 'Renovações Globais', v: String(diag.totalRenewalsGlobal) },
+      ];
+      this.el.liveDiagnosticsList.innerHTML = '';
+      for (const r of rows) {
+        const div = document.createElement('div');
+        div.className = 'hof-row';
+        div.innerHTML = `<span>${r.k}</span><strong>${r.v}</strong>`;
+        this.el.liveDiagnosticsList.appendChild(div);
+      }
+      if (diag.balanceWarnings.length > 0) {
+        for (const w of diag.balanceWarnings) {
+          const warn = document.createElement('div');
+          warn.className = 'hof-row';
+          warn.style.borderColor = '#c94e45';
+          warn.innerHTML = `<small style="color:#ffc2bd">⚠️ ${w}</small>`;
+          this.el.liveDiagnosticsList.appendChild(warn);
+        }
       }
     }
   }

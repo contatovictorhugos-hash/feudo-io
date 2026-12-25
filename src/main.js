@@ -33,7 +33,7 @@ const state = {
 };
 
 function clampCamera() {
-  state.camera.zoom = Math.max(0.42, Math.min(1.65, state.camera.zoom));
+  state.camera.zoom = Math.max(0.3, Math.min(1.65, state.camera.zoom));
   state.camera.x = Math.max(80, Math.min(WORLD_SIZE - 80, state.camera.x));
   state.camera.y = Math.max(80, Math.min(WORLD_SIZE - 80, state.camera.y));
 }
@@ -371,6 +371,8 @@ window.addEventListener('keydown', (e) => {
     sim.commandPlayerAttackNearest();
   } else if (key === 'h') {
     sim.commandPlayerDefendKeep();
+  } else if (key === 'k') {
+    sim.repairPlayerBuildings();
   }
 });
 

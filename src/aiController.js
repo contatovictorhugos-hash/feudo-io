@@ -182,9 +182,32 @@ export class AIController {
       }
     }
 
+    // 1. Prioritize Age Advancement so AIs stop stagnating in Era I!
+    const nextAge = (kingdom.age || 1) + 1;
+    const nextAgeDef = AGES[nextAge];
+    kingdom.aiState.savingForAge = false;
+    if (nextAgeDef && outputs[8] > 0.35) {
+      if (sim.canAdvanceAge(kingdom).ok) {
+        if (sim.advanceAge(kingdom)) {
+          builtThisTick = true;
+          this.logDecision(kingdom, `Avançou para a Era ${nextAgeDef.roman}!`);
+        }
+      } else if (outputs[8] > 0.56) {
+        // Reserve resources for next Age when structural requirements are satisfied
+        const hasMinB = !nextAgeDef.minBuildings || kStats.buildingCount >= nextAgeDef.minBuildings;
+        const hasReqs = !nextAgeDef.requires || nextAgeDef.requires.every(
+          (req) => sim.buildings.some((b) => b.kingdomId === kingdom.id && b.type === req && b.hp > 0)
+        );
+        if (hasMinB && hasReqs) {
+          kingdom.aiState.savingForAge = true;
+        }
+      }
+    }
+
     for (const item of ranked) {
       const { idx, val } = item;
       if (val < 0.27) continue;
+      if (kingdom.aiState.savingForAge && idx !== 4 && idx !== 6 && idx !== 8) continue;
 
       if (idx === 0 && !builtThisTick) {
         const ok = this.tryEconomyBuild(sim, kingdom, keep, kStats);
@@ -293,7 +316,8 @@ export class AIController {
       kingdom.aiState.targetKingdomId = null;
       kingdom.aiState.intentLabel = 'Defendendo Castelo';
       sim.rallyKingdomArmy(kingdom.id, keep.x, keep.y, 'defend');
-    } else if (attackScore > defendScore && attackScore > 0.42 && military.length >= 3) {
+    } else if (kingdom.spawnShieldTimer <= 0 && attackScore > defendScore && attackScore > 0.42 && military.length >= 5) {
+      // Non-suicidal attack gating (fixes Warlords throwing 3 swordsmen at castles)
       const target = this.pickAttackTarget(sim, kingdom, keep);
       if (target) {
         const targetChanged = kingdom.aiState.targetKingdomId !== target.kingdomId;
@@ -309,11 +333,19 @@ export class AIController {
             this.logDecision(kingdom, `Marcha de ataque contra ${target.kingdomName}`);
           }
         }
+      } else {
+        kingdom.aiState.targetKingdomId = null;
+        kingdom.aiState.intentLabel = 'Reagrupando Tropas';
       }
     } else {
+      // Retreat badly depleted raiding parties back home
+      if (kingdom.aiState.targetKingdomId && military.length <= 2) {
+        kingdom.aiState.targetKingdomId = null;
+        sim.rallyKingdomArmy(kingdom.id, keep.x, keep.y, 'defend');
+        this.logDecision(kingdom, 'Recuou tropas remanescentes');
+      }
       kingdom.aiState.targetKingdomId = null;
       kingdom.aiState.intentLabel = ACTION_BADGES[topIdx];
-      // Bug fix: only pull back idle units that drifted far from Keep
       const strayIdle = military.filter(
         (u) => !u.order && Math.hypot(u.x - keep.x, u.y - keep.y) > 165
       );
@@ -455,11 +487,19 @@ export class AIController {
 
     for (const other of sim.kingdoms) {
       if (!other.alive || other.id === kingdom.id) continue;
+      if (sim.areAllied(kingdom.id, other.id)) continue;
+      if (other.spawnShieldTimer > 0) continue; // Respect spawn protection shields!
+
       const otherKeep = sim.getKeep(other.id);
       if (!otherKeep) continue;
       const d = Math.hypot(otherKeep.x - keep.x, otherKeep.y - keep.y);
-      const otherPower = sim.getArmyPower(other.id);
-      const score = (myPower - otherPower * 0.65) * 1.4 - d * 0.12;
+      const otherSum = sim.getKingdomSummary(other.id);
+      const effectiveDefense = otherSum.armyPower + otherSum.towers * 75 + 90;
+
+      // Require realistic force ratio before committing to a siege
+      if (myPower < effectiveDefense * 0.72) continue;
+
+      const score = (myPower - effectiveDefense * 0.65) * 1.4 - d * 0.08;
       if (score > bestScore) {
         bestScore = score;
         best = {
