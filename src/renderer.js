@@ -11,6 +11,113 @@ export class WorldRenderer {
     this.height = 720;
     this.dpr = 1;
     this.time = 0;
+
+    this.cachedTerritoryVersion = -1;
+    this.cachedLoops = new Map();
+
+    this.weatherParticles = Array.from({ length: 46 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      speedX: (Math.random() - 0.5) * 0.025,
+      speedY: 0.03 + Math.random() * 0.055,
+      size: 1.4 + Math.random() * 2.4,
+      phase: Math.random() * Math.PI * 2,
+    }));
+  }
+
+  ensureTerritoryLoops(world) {
+    if (this.cachedTerritoryVersion === world.territoryVersion) return;
+    this.cachedTerritoryVersion = world.territoryVersion;
+    this.cachedLoops = new Map();
+
+    const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
+    for (const [kingdomId, edges] of world.territoryEdges.entries()) {
+      const adj = new Map();
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        const k1 = key(e.x1, e.y1);
+        const k2 = key(e.x2, e.y2);
+        if (!adj.has(k1)) adj.set(k1, []);
+        if (!adj.has(k2)) adj.set(k2, []);
+        adj.get(k1).push({ x: e.x2, y: e.y2, idx: i });
+        adj.get(k2).push({ x: e.x1, y: e.y1, idx: i });
+      }
+
+      const used = new Uint8Array(edges.length);
+      const loops = [];
+      for (let i = 0; i < edges.length; i++) {
+        if (used[i]) continue;
+        used[i] = 1;
+        const e = edges[i];
+        const pts = [{ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }];
+        let curX = e.x2;
+        let curY = e.y2;
+
+        let guard = 0;
+        while (guard++ < 4000) {
+          const list = adj.get(key(curX, curY));
+          if (!list) break;
+          let next = null;
+          for (const cand of list) {
+            if (!used[cand.idx]) {
+              next = cand;
+              break;
+            }
+          }
+          if (!next) break;
+          used[next.idx] = 1;
+          pts.push({ x: next.x, y: next.y });
+          curX = next.x;
+          curY = next.y;
+          if (Math.hypot(curX - e.x1, curY - e.y1) < 1) break;
+        }
+        if (pts.length >= 4) loops.push(pts);
+      }
+      this.cachedLoops.set(kingdomId, loops);
+    }
+  }
+
+  traceChamferedLoop(ctx, pts, chamfer = 18) {
+    const n = pts.length;
+    if (n < 3) return;
+    const isClosed = Math.hypot(pts[0].x - pts[n - 1].x, pts[0].y - pts[n - 1].y) < 2;
+    const count = isClosed ? n - 1 : n;
+
+    const simp = [];
+    for (let i = 0; i < count; i++) {
+      const prev = pts[(i - 1 + count) % count];
+      const curr = pts[i];
+      const next = pts[(i + 1) % count];
+      const dx1 = curr.x - prev.x;
+      const dy1 = curr.y - prev.y;
+      const dx2 = next.x - curr.x;
+      const dy2 = next.y - curr.y;
+      if (!isClosed && (i === 0 || i === count - 1)) {
+        simp.push(curr);
+        continue;
+      }
+      if (Math.abs(dx1 * dy2 - dy1 * dx2) > 1) simp.push(curr);
+    }
+    const m = simp.length;
+    if (m < 3) return;
+
+    for (let i = 0; i < m; i++) {
+      const prev = simp[(i - 1 + m) % m];
+      const curr = simp[i];
+      const next = simp[(i + 1) % m];
+      const d1 = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+      const d2 = Math.hypot(next.x - curr.x, next.y - curr.y);
+      const r = Math.min(chamfer, d1 * 0.42, d2 * 0.42);
+      const p1x = curr.x - ((curr.x - prev.x) / (d1 || 1)) * r;
+      const p1y = curr.y - ((curr.y - prev.y) / (d1 || 1)) * r;
+      const p2x = curr.x + ((next.x - curr.x) / (d2 || 1)) * r;
+      const p2y = curr.y + ((next.y - curr.y) / (d2 || 1)) * r;
+
+      if (i === 0) ctx.moveTo(p1x, p1y);
+      else ctx.lineTo(p1x, p1y);
+      ctx.quadraticCurveTo(curr.x, curr.y, p2x, p2y);
+    }
+    if (isClosed) ctx.closePath();
   }
 
   resize() {
@@ -137,6 +244,22 @@ export class WorldRenderer {
     // 11. Projectiles (arrows & siege boulders)
     this.drawProjectiles(ctx, sim.projectiles);
 
+    // 11a. Melee combat slash arcs
+    for (const s of sim.slashArcs || []) {
+      const pct = 1 - s.life / s.maxLife;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.angle);
+      ctx.globalAlpha = Math.max(0, (1 - pct) * 0.85);
+      ctx.strokeStyle = '#fff0b8';
+      ctx.lineWidth = 3 * (1 - pct * 0.5);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, s.radius, -1.0 + pct * 0.35, 1.0 - pct * 0.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 11b. Rally/attack markers
     for (const m of sim.rallyMarkers || []) {
       const pct = 1 - m.life / m.maxLife;
@@ -187,8 +310,10 @@ export class WorldRenderer {
       this.drawNeuralOverlay(ctx, sim, state.inspectedKingdomId);
     }
 
-    // 16. Selection box (in screen coords)
+    // 16. Restore to screen-space for seasonal atmosphere, vignette & selection box
     ctx.restore();
+
+    this.drawAtmosphere(ctx, sim, dt);
 
     if (state.selectionBox) {
       const b = state.selectionBox;
@@ -261,53 +386,91 @@ export class WorldRenderer {
     }
   }
 
+  drawAtmosphere(ctx, sim, dt) {
+    const season = sim.getCurrentSeason ? sim.getCurrentSeason() : { id: 'spring' };
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    if (season.id === 'winter') {
+      ctx.fillStyle = 'rgba(140, 175, 210, 0.08)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else if (season.id === 'harvest') {
+      ctx.fillStyle = 'rgba(235, 185, 78, 0.055)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else if (season.id === 'goldrush') {
+      ctx.fillStyle = 'rgba(245, 200, 66, 0.06)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+
+    const count = season.id === 'winter' ? 46 : season.id === 'spring' ? 18 : 26;
+    const pColor = season.id === 'winter'
+      ? 'rgba(235, 244, 255, 0.52)'
+      : season.id === 'goldrush' || season.id === 'harvest'
+        ? 'rgba(248, 222, 126, 0.34)'
+        : 'rgba(245, 240, 210, 0.24)';
+    ctx.fillStyle = pColor;
+
+    for (let i = 0; i < count; i++) {
+      const p = this.weatherParticles[i];
+      p.x += (p.speedX + Math.sin(this.time * 0.8 + p.phase) * 0.008) * dt;
+      p.y += p.speedY * (season.id === 'winter' ? 1.15 : 0.42) * dt;
+      if (p.y > 1.02) {
+        p.y = -0.02;
+        p.x = Math.random();
+      }
+      if (p.x < -0.02) p.x = 1.02;
+      if (p.x > 1.02) p.x = -0.02;
+      ctx.beginPath();
+      ctx.arc(p.x * this.width, p.y * this.height, p.size * (season.id === 'winter' ? 1.05 : 0.8), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const vig = ctx.createRadialGradient(
+      this.width * 0.5,
+      this.height * 0.5,
+      Math.min(this.width, this.height) * 0.34,
+      this.width * 0.5,
+      this.height * 0.5,
+      Math.max(this.width, this.height) * 0.72
+    );
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(14, 18, 12, 0.32)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    ctx.restore();
+  }
+
   drawTerritories(ctx, sim, state) {
-    const cs = sim.world.cellSize;
+    this.ensureTerritoryLoops(sim.world);
     for (const k of sim.kingdoms) {
       if (!k.alive) continue;
-      const cells = sim.world.territoryCells.get(k.id);
-      if (!cells || cells.length === 0) continue;
+      const loops = this.cachedLoops.get(k.id);
+      if (!loops || loops.length === 0) continue;
 
       const isInspected = state.neuralOpen && state.inspectedKingdomId === k.id;
 
-      // Soft translucent territory wash
-      ctx.fillStyle = k.color.primary;
-      ctx.globalAlpha = isInspected ? 0.24 : 0.14;
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      for (let i = 0; i < cells.length; i++) {
-        const c = cells[i];
-        ctx.rect(c.gx * cs, c.gy * cs, cs + 0.5, cs + 0.5);
+      for (const pts of loops) {
+        this.traceChamferedLoop(ctx, pts, 24);
       }
-      ctx.fill();
 
-      // Double-stroke crisp outer border
-      const edges = sim.world.territoryEdges.get(k.id);
-      if (edges && edges.length > 0) {
-        ctx.globalAlpha = isInspected ? 0.95 : 0.78;
-        ctx.strokeStyle = k.color.dark;
-        ctx.lineWidth = isInspected ? 6 : 4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        for (let i = 0; i < edges.length; i++) {
-          const e = edges[i];
-          ctx.moveTo(e.x1, e.y1);
-          ctx.lineTo(e.x2, e.y2);
-        }
-        ctx.stroke();
+      ctx.fillStyle = k.color.primary;
+      ctx.globalAlpha = isInspected ? 0.23 : 0.14;
+      ctx.fill('evenodd');
 
-        ctx.strokeStyle = k.color.light;
-        ctx.lineWidth = isInspected ? 2.5 : 1.8;
-        ctx.beginPath();
-        for (let i = 0; i < edges.length; i++) {
-          const e = edges[i];
-          ctx.moveTo(e.x1, e.y1);
-          ctx.lineTo(e.x2, e.y2);
-        }
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = isInspected ? 0.96 : 0.82;
+      ctx.strokeStyle = k.color.dark;
+      ctx.lineWidth = isInspected ? 6.5 : 4.5;
+      ctx.stroke();
 
-      ctx.globalAlpha = 1;
+      ctx.strokeStyle = k.color.light;
+      ctx.lineWidth = isInspected ? 2.6 : 1.9;
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -559,14 +722,24 @@ export class WorldRenderer {
     ctx.fill();
 
     if (b.type === 'keep') {
-      // Stone courtyard base
-      ctx.fillStyle = '#8b8a82';
-      ctx.strokeStyle = '#3b3831';
+      const age = kingdom.age || 1;
+
+      if (age >= 2) {
+        ctx.fillStyle = 'rgba(130, 128, 118, 0.42)';
+        ctx.strokeStyle = age >= 3 ? '#d7b157' : '#57554d';
+        ctx.lineWidth = age >= 3 ? 2.8 : 2.2;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = age >= 3 ? '#9f9d94' : '#8b8a82';
+      ctx.strokeStyle = age >= 3 ? '#6b5322' : '#3b3831';
       ctx.lineWidth = 2;
       ctx.fillRect(x - r, y - r * 0.85, r * 2, r * 1.7);
       ctx.strokeRect(x - r, y - r * 0.85, r * 2, r * 1.7);
 
-      // Corner turrets
       const corners = [
         [-r, -r * 0.85],
         [r, -r * 0.85],
@@ -576,20 +749,19 @@ export class WorldRenderer {
       for (const [cx, cy] of corners) {
         ctx.fillStyle = '#a4a298';
         ctx.beginPath();
-        ctx.arc(x + cx, y + cy, 11, 0, Math.PI * 2);
+        ctx.arc(x + cx, y + cy, age >= 3 ? 12.5 : 11, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = c.dark;
+        ctx.fillStyle = age >= 2 ? '#c9a24b' : c.dark;
         ctx.beginPath();
         ctx.arc(x + cx, y + cy, 6.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Central Citadel Roof
       ctx.fillStyle = c.primary;
       ctx.beginPath();
       ctx.moveTo(x - 18, y - 16);
-      ctx.lineTo(x, y - 28);
+      ctx.lineTo(x, y - (age >= 3 ? 33 : 28));
       ctx.lineTo(x + 18, y - 16);
       ctx.lineTo(x + 18, y + 14);
       ctx.lineTo(x - 18, y + 14);
@@ -597,24 +769,29 @@ export class WorldRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Waving royal banner flag
       const wave = Math.sin(this.time * 4 + b.id) * 3;
-      ctx.strokeStyle = '#3d3020';
+      ctx.strokeStyle = age >= 3 ? '#e6c264' : '#3d3020';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, y - 26);
-      ctx.lineTo(x, y - 48);
+      ctx.lineTo(x, y - (age >= 3 ? 52 : 48));
       ctx.stroke();
       ctx.fillStyle = c.light;
       ctx.beginPath();
-      ctx.moveTo(x, y - 48);
-      ctx.lineTo(x + 18, y - 44 + wave);
-      ctx.lineTo(x, y - 37);
+      ctx.moveTo(x, y - (age >= 3 ? 52 : 48));
+      ctx.lineTo(x + 18, y - (age >= 3 ? 48 : 44) + wave);
+      ctx.lineTo(x, y - (age >= 3 ? 41 : 37));
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = c.dark;
       ctx.lineWidth = 1;
       ctx.stroke();
+      if (age >= 3) {
+        ctx.fillStyle = '#f2d06b';
+        ctx.beginPath();
+        ctx.arc(x, y - 53, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (b.type === 'house') {
       // Timber walls
       ctx.fillStyle = '#dfd4b8';
@@ -1109,18 +1286,28 @@ export class WorldRenderer {
       mctx.fillRect(s.x * scale - 2.5, s.y * scale - 2.5, 5, 5);
     }
 
-    // Keeps
+    // Keeps & under-attack pulsing beacons for player
     for (const b of sim.buildings) {
-      if (b.type !== 'keep' || b.hp <= 0) continue;
-      const k = sim.getKingdom(b.kingdomId);
-      if (!k) continue;
-      mctx.fillStyle = k.isPlayer ? '#fff4d2' : k.color.light;
-      mctx.strokeStyle = '#1b1610';
-      mctx.lineWidth = 1.2;
-      mctx.beginPath();
-      mctx.arc(b.x * scale, b.y * scale, k.isPlayer ? 4.2 : 3.2, 0, Math.PI * 2);
-      mctx.fill();
-      mctx.stroke();
+      if (b.hp <= 0) continue;
+      if (b.type === 'keep') {
+        const k = sim.getKingdom(b.kingdomId);
+        if (!k) continue;
+        mctx.fillStyle = k.isPlayer ? '#fff4d2' : k.color.light;
+        mctx.strokeStyle = '#1b1610';
+        mctx.lineWidth = 1.2;
+        mctx.beginPath();
+        mctx.arc(b.x * scale, b.y * scale, k.isPlayer ? 4.2 : 3.2, 0, Math.PI * 2);
+        mctx.fill();
+        mctx.stroke();
+      }
+      if (b.kingdomId === sim.playerKingdomId && sim.elapsedTime - (b.lastDamagedAt ?? -999) < 5) {
+        const pulse = (Math.sin(this.time * 10) + 1) * 0.5;
+        mctx.strokeStyle = `rgba(255, 82, 70, ${0.5 + pulse * 0.5})`;
+        mctx.lineWidth = 2;
+        mctx.beginPath();
+        mctx.arc(b.x * scale, b.y * scale, 5 + pulse * 6, 0, Math.PI * 2);
+        mctx.stroke();
+      }
     }
 
     // Camera viewport box

@@ -16,6 +16,7 @@ export class World {
     this.territoryCells = new Map();
     this.territoryEdges = new Map();
     this.territoryDirty = true;
+    this.territoryVersion = 0;
 
     this.fertileZones = [];
     this.nodes = [];
@@ -392,6 +393,7 @@ export class World {
     }
 
     this.territoryDirty = false;
+    this.territoryVersion += 1;
 
     // Update Relic Shrine ownership based on territory grid
     for (const s of this.shrines) {

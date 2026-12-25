@@ -15,6 +15,7 @@
   <!-- Title / Lobby Screen over live AI battle -->
   <div id="titleOverlay" class="overlay-screen">
     <div class="title-card">
+      <div class="title-live-pill" id="titleLiveBadge">🧠 Batalha IA ao Vivo · Geração 1 · 7 Feudos</div>
       <div class="title-crest">⚔️</div>
       <h1 class="title-heading">Feudo.io</h1>
       <p class="title-subtitle">Senhores Neurais — City-builder medieval com IAs evolutivas</p>
@@ -63,7 +64,7 @@
           <small id="rateStone">+0/s</small>
         </div>
       </div>
-      <div class="res-item" title="Comida">
+      <div class="res-item" id="foodItem" title="Comida">
         <span class="res-icon">🌾</span>
         <div>
           <strong id="resFood">160</strong>
@@ -78,7 +79,7 @@
         </div>
       </div>
       <div class="res-divider"></div>
-      <div class="res-item" title="População / Capacidade">
+      <div class="res-item" id="popItem" title="População / Capacidade">
         <span class="res-icon">👥</span>
         <div>
           <strong id="resPop">4/8</strong>
@@ -102,6 +103,15 @@
       </div>
     </div>
 
+    <!-- Dismissible Onboarding Checklist -->
+    <div id="onboardingCard" class="hud-panel onboarding-card hidden">
+      <div class="panel-title-row">
+        <span>Primeiros Passos</span>
+        <button id="dismissOnboardingBtn" class="btn-mini" title="Fechar guia">✕</button>
+      </div>
+      <ul id="onboardingList" class="onboarding-list"></ul>
+    </div>
+
     <!-- Top Center: Chronicle & Speed badge -->
     <div class="chronicle-area">
       <div id="chronicleFeed" class="chronicle-feed"></div>
@@ -114,6 +124,7 @@
         <button id="toggleNeuralBtn" class="btn-neural" title="Abrir/fechar observatório das redes neurais">
           🧠 <kbd>N</kbd> Redes Neurais
         </button>
+        <button id="helpBtn" class="btn-icon" title="Guia Tático (?)">?</button>
         <button id="muteBtn" class="btn-icon" title="Silenciar/Ativar áudio">🔊</button>
         <button id="centerBtn" class="btn-icon" title="Centralizar no Castelo (Espaço)">🏰</button>
       </div>
@@ -133,47 +144,56 @@
       <div class="minimap-hint">Clique para mover câmera</div>
     </div>
 
-    <!-- Bottom Center: Command Dock -->
+    <!-- Contextual Build/Selection Banner & Rich Tooltip above Console -->
+    <div id="contextBanner" class="hud-panel context-banner hidden"></div>
+    <div id="hudTooltip" class="hud-panel hud-tooltip hidden"></div>
+
+    <!-- Bottom Center: 2-Row Tactical Command Console (Zero Scrollbar) -->
     <div id="commandDock" class="hud-panel command-dock">
-      <div class="dock-section" id="buildButtons"></div>
-      <div class="dock-divider"></div>
-      <div class="dock-section" id="unitButtons"></div>
-      <div class="dock-divider"></div>
-      <div class="dock-section dock-utility">
-        <button id="advanceAgeBtn" class="dock-btn utility-btn" title="Avançar Era (T)">
-          <span class="dock-icon">👑</span>
-          <span class="dock-label" id="advanceAgeLabel">Era II</span>
-          <kbd>T</kbd>
-        </button>
-        <button id="upgradeToggleBtn" class="dock-btn utility-btn" title="Aprimoramentos do Ferreiro (U)">
-          <span class="dock-icon">🔨</span>
-          <span class="dock-label">Tech</span>
-          <kbd>U</kbd>
-        </button>
-        <button id="selectArmyBtn" class="dock-btn utility-btn" title="Selecionar todo o exército (F)">
-          <span class="dock-icon">📯</span>
-          <span class="dock-label">Exérc.</span>
-          <kbd>F</kbd>
-        </button>
-        <button id="attackNearestBtn" class="dock-btn utility-btn" title="Atacar feudo mais próximo (G)">
-          <span class="dock-icon">🔥</span>
-          <span class="dock-label">Atacar</span>
-          <kbd>G</kbd>
-        </button>
-        <button id="defendKeepBtn" class="dock-btn utility-btn" title="Recuar para defender o Castelo (H)">
-          <span class="dock-icon">🛡️</span>
-          <span class="dock-label">Defend.</span>
-          <kbd>H</kbd>
-        </button>
-        <button id="repairBtn" class="dock-btn utility-btn" title="Reparar todas as estruturas danificadas (K)">
-          <span class="dock-icon">🔧</span>
-          <span class="dock-label">Repar.</span>
-          <kbd>K</kbd>
-        </button>
-        <button id="autoVillagerBtn" class="dock-btn utility-btn active" title="Crescimento automático de aldeões">
-          <span class="dock-icon">🧑‍🌾</span>
-          <span class="dock-label">Auto</span>
-        </button>
+      <div class="dock-row">
+        <span class="dock-row-tag">Construir</span>
+        <div class="dock-section" id="buildButtons"></div>
+      </div>
+      <div class="dock-row">
+        <span class="dock-row-tag">Ordens</span>
+        <div class="dock-section" id="unitButtons"></div>
+        <div class="dock-divider"></div>
+        <div class="dock-section dock-utility">
+          <button id="advanceAgeBtn" class="dock-btn utility-btn">
+            <span class="dock-icon">👑</span>
+            <span class="dock-label" id="advanceAgeLabel">Era II</span>
+            <kbd>T</kbd>
+          </button>
+          <button id="upgradeToggleBtn" class="dock-btn utility-btn">
+            <span class="dock-icon">🔨</span>
+            <span class="dock-label">Tech</span>
+            <kbd>U</kbd>
+          </button>
+          <button id="selectArmyBtn" class="dock-btn utility-btn">
+            <span class="dock-icon">📯</span>
+            <span class="dock-label">Exérc.</span>
+            <kbd>F</kbd>
+          </button>
+          <button id="attackNearestBtn" class="dock-btn utility-btn">
+            <span class="dock-icon">🔥</span>
+            <span class="dock-label">Atacar</span>
+            <kbd>G</kbd>
+          </button>
+          <button id="defendKeepBtn" class="dock-btn utility-btn">
+            <span class="dock-icon">🛡️</span>
+            <span class="dock-label">Defend.</span>
+            <kbd>H</kbd>
+          </button>
+          <button id="repairBtn" class="dock-btn utility-btn">
+            <span class="dock-icon">🔧</span>
+            <span class="dock-label">Repar.</span>
+            <kbd>K</kbd>
+          </button>
+          <button id="autoVillagerBtn" class="dock-btn utility-btn active">
+            <span class="dock-icon">🧑‍🌾</span>
+            <span class="dock-label">Auto</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -327,6 +347,56 @@
         </div>
       </div>
     </aside>
+  </div>
+
+  <!-- Tactical Guide Modal (?) -->
+  <div id="helpOverlay" class="overlay-screen hidden">
+    <div class="title-card help-modal">
+      <div class="panel-title-row">
+        <span style="font-family:'Cinzel',serif; font-size:17px;">Guia Tático do Reino</span>
+        <button id="closeHelpBtn" class="btn-mini">✕</button>
+      </div>
+      <div class="help-grid">
+        <div class="help-card">
+          <h3>⌨️ Controles Essenciais</h3>
+          <ul>
+            <li><kbd>WASD</kbd> / Setas: mover câmera (scroll = zoom)</li>
+            <li><kbd>1–9</kbd>: construir · <kbd>Shift</kbd>+Clique: múltiplos</li>
+            <li><kbd>Z/X/C/V/B</kbd>: Aldeão, Espad., Arq., Cav., Catap.</li>
+            <li><kbd>F/G/H</kbd>: selecionar, atacar próximo, defender</li>
+            <li><kbd>T</kbd>: avançar Era · <kbd>K</kbd>: reparar estruturas</li>
+          </ul>
+        </div>
+        <div class="help-card">
+          <h3>⚔️ Triângulo de Combate</h3>
+          <ul>
+            <li>🗡️ <strong>Espadachim</strong>: ×1,35 vs Cavaleiros · ×1,2 vs edifícios</li>
+            <li>🏹 <strong>Arqueiro</strong>: ×1,3 vs Espadachins (longo alcance)</li>
+            <li>🐴 <strong>Cavaleiro</strong>: ×1,45 vs Arqueiros e Catapultas</li>
+            <li>☄️ <strong>Catapulta</strong>: ×2,8 vs edifícios + área 42px</li>
+            <li>🛡️ Defesa em território próprio: <strong>-12% dano</strong></li>
+          </ul>
+        </div>
+        <div class="help-card">
+          <h3>👑 Eras, Relíquias & Estações</h3>
+          <ul>
+            <li><strong>Era II</strong>: libera Mercado <kbd>9</kbd> e +15% coleta</li>
+            <li><strong>Era III</strong>: libera Catapulta <kbd>B</kbd> e Castelo Imperial</li>
+            <li>✦ <strong>Relíquias</strong>: +2,5 ouro/s e +10% ataque por santuário</li>
+            <li><strong>Estações</strong>: Primavera, Colheita, Febre do Ouro, Inverno</li>
+          </ul>
+        </div>
+        <div class="help-card">
+          <h3>🧠 Redes Neurais & Evolução</h3>
+          <ul>
+            <li>Pressione <kbd>N</kbd> para inspecionar as IAs ao vivo</li>
+            <li><strong>Cérebro</strong>: rede 14→12→9, alianças <kbd>60🪙</kbd> e decisões</li>
+            <li><strong>Evolução</strong>: gráfico, Meta dos Arquétipos e Hall da Fama</li>
+            <li><strong>Diagnóstico</strong>: Comparador Genético e logs <code>.json</code></li>
+          </ul>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Game Over / Victory Modal -->

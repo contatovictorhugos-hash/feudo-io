@@ -328,6 +328,12 @@ window.addEventListener('keydown', (e) => {
   if (key === 'escape') {
     state.buildMode = null;
     ui.toggleUpgradePopover(false);
+    ui.toggleHelpModal(false);
+    return;
+  }
+
+  if (key === '?') {
+    ui.toggleHelpModal();
     return;
   }
 
@@ -428,6 +434,10 @@ function loop(now) {
     state.camera.x = WORLD_SIZE * 0.5 + Math.cos(now * 0.00008) * 620;
     state.camera.y = WORLD_SIZE * 0.5 + Math.sin(now * 0.00008) * 520;
     clampCamera();
+    if (ui.el.titleLiveBadge) {
+      const alive = sim.kingdoms.filter((k) => k.alive).length;
+      ui.el.titleLiveBadge.textContent = `🧠 Batalha IA ao Vivo · Geração ${sim.evolution.generation} · ${alive} Feudos`;
+    }
   }
 
   sim.step(dt);

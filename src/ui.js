@@ -23,10 +23,14 @@ export class UIController {
 
     this.selectedColorId = BANNER_COLORS[0].id;
     this.upgradeOpen = false;
+    this.onboardingDismissed = false;
+    this.openedNeuralOnce = false;
+    this.helpOpen = false;
     this.lastUIUpdate = 0;
 
     this.el = {
       titleOverlay: document.getElementById('titleOverlay'),
+      titleLiveBadge: document.getElementById('titleLiveBadge'),
       lordNameInput: document.getElementById('lordNameInput'),
       colorPicker: document.getElementById('colorPicker'),
       playBtn: document.getElementById('playBtn'),
@@ -40,9 +44,11 @@ export class UIController {
       rateStone: document.getElementById('rateStone'),
       resFood: document.getElementById('resFood'),
       rateFood: document.getElementById('rateFood'),
+      foodItem: document.getElementById('foodItem'),
       resGold: document.getElementById('resGold'),
       rateGold: document.getElementById('rateGold'),
       resPop: document.getElementById('resPop'),
+      popItem: document.getElementById('popItem'),
       resArmy: document.getElementById('resArmy'),
       resTerritory: document.getElementById('resTerritory'),
       resGenBadge: document.getElementById('resGenBadge'),
@@ -55,8 +61,16 @@ export class UIController {
       speedIndicator: document.getElementById('speedIndicator'),
 
       toggleNeuralBtn: document.getElementById('toggleNeuralBtn'),
+      helpBtn: document.getElementById('helpBtn'),
+      helpOverlay: document.getElementById('helpOverlay'),
+      closeHelpBtn: document.getElementById('closeHelpBtn'),
       muteBtn: document.getElementById('muteBtn'),
       centerBtn: document.getElementById('centerBtn'),
+      onboardingCard: document.getElementById('onboardingCard'),
+      onboardingList: document.getElementById('onboardingList'),
+      dismissOnboardingBtn: document.getElementById('dismissOnboardingBtn'),
+      contextBanner: document.getElementById('contextBanner'),
+      hudTooltip: document.getElementById('hudTooltip'),
       aliveCount: document.getElementById('aliveCount'),
       leaderboardList: document.getElementById('leaderboardList'),
 
@@ -155,7 +169,7 @@ export class UIController {
       this.el.colorPicker.appendChild(btn);
     }
 
-    // Build buttons
+    // Build buttons with instant rich hover tooltips
     this.el.buildButtons.innerHTML = '';
     for (const type of BUILDABLE_ORDER) {
       const def = BUILDINGS[type];
@@ -163,13 +177,19 @@ export class UIController {
       btn.type = 'button';
       btn.className = 'dock-btn';
       btn.dataset.buildType = type;
-      btn.title = `${def.name} (${formatCost(def.cost)})\n${def.desc}`;
       btn.innerHTML = `<span class="dock-icon">${def.icon}</span><span class="dock-label">${def.shortName}</span><kbd>${def.hotkey}</kbd>`;
-      btn.addEventListener('click', () => this.callbacks.onSelectBuild(type));
+      btn.addEventListener('click', () => {
+        this.hideTooltip();
+        this.callbacks.onSelectBuild(type);
+      });
+      btn.addEventListener('mouseenter', () => this.showBuildingTooltip(type));
+      btn.addEventListener('mouseleave', () => this.hideTooltip());
+      btn.addEventListener('focus', () => this.showBuildingTooltip(type));
+      btn.addEventListener('blur', () => this.hideTooltip());
       this.el.buildButtons.appendChild(btn);
     }
 
-    // Unit buttons
+    // Unit buttons with instant rich hover tooltips
     this.el.unitButtons.innerHTML = '';
     for (const type of UNIT_ORDER) {
       const def = UNITS[type];
@@ -177,9 +197,12 @@ export class UIController {
       btn.type = 'button';
       btn.className = 'dock-btn';
       btn.dataset.unitType = type;
-      btn.title = `${def.name} (${formatCost(def.cost)})\n${def.desc}`;
       btn.innerHTML = `<span class="dock-icon">${def.icon}</span><span class="dock-label">${def.name}</span><kbd>${def.hotkey}</kbd>`;
       btn.addEventListener('click', () => this.callbacks.onTrainUnit(type));
+      btn.addEventListener('mouseenter', () => this.showUnitTooltip(type));
+      btn.addEventListener('mouseleave', () => this.hideTooltip());
+      btn.addEventListener('focus', () => this.showUnitTooltip(type));
+      btn.addEventListener('blur', () => this.hideTooltip());
       this.el.unitButtons.appendChild(btn);
     }
 
@@ -223,6 +246,32 @@ export class UIController {
 
     this.el.toggleNeuralBtn.addEventListener('click', () => this.toggleNeuralDrawer());
     this.el.closeNeuralBtn.addEventListener('click', () => this.toggleNeuralDrawer(false));
+
+    this.el.helpBtn.addEventListener('click', () => this.toggleHelpModal());
+    this.el.closeHelpBtn.addEventListener('click', () => this.toggleHelpModal(false));
+    this.el.helpOverlay.addEventListener('click', (e) => {
+      if (e.target === this.el.helpOverlay) this.toggleHelpModal(false);
+    });
+    this.el.dismissOnboardingBtn.addEventListener('click', () => {
+      this.onboardingDismissed = true;
+      this.el.onboardingCard.classList.add('hidden');
+    });
+
+    // Rich tooltips on utility dock buttons
+    const utilTips = [
+      { el: this.el.advanceAgeBtn, fn: () => this.showAgeTooltip() },
+      { el: this.el.upgradeToggleBtn, title: 'Aprimoramentos', key: 'U', desc: 'Abre o painel de upgrades do Ferreiro (ataque, armadura, ferramentas e muralhas).' },
+      { el: this.el.selectArmyBtn, title: 'Selecionar Exército', key: 'F', desc: 'Seleciona todas as suas tropas militares de uma só vez.' },
+      { el: this.el.attackNearestBtn, title: 'Atacar Inimigo Próximo', key: 'G', desc: 'Ordena todo o exército a marchar contra o feudo inimigo mais próximo.' },
+      { el: this.el.defendKeepBtn, title: 'Defender Castelo', key: 'H', desc: 'Recua todo o exército para proteger o seu Castelo.' },
+      { el: this.el.repairBtn, title: 'Reparar Estruturas', key: 'K', desc: 'Restaura todas as estruturas danificadas gastando pouca madeira e pedra.' },
+      { el: this.el.autoVillagerBtn, title: 'Aldeões Automáticos', key: '', desc: 'Treina novos aldeões automaticamente quando há comida e moradia disponíveis.' },
+    ];
+    for (const tip of utilTips) {
+      if (!tip.el) continue;
+      tip.el.addEventListener('mouseenter', () => tip.fn ? tip.fn() : this.showSimpleTooltip(tip.title, tip.key, tip.desc));
+      tip.el.addEventListener('mouseleave', () => this.hideTooltip());
+    }
 
     this.el.muteBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleMute();
@@ -390,9 +439,91 @@ export class UIController {
     this.update(true);
   }
 
+  toggleHelpModal(force = null) {
+    this.helpOpen = force === null ? !this.helpOpen : force;
+    this.el.helpOverlay.classList.toggle('hidden', !this.helpOpen);
+  }
+
+  hideTooltip() {
+    this.el.hudTooltip.classList.add('hidden');
+  }
+
+  renderCostChips(cost, resources) {
+    const icons = { wood: '🪵', stone: '🪨', food: '🌾', gold: '🪙' };
+    return Object.entries(cost || {})
+      .map(([res, val]) => {
+        const ok = (resources[res] || 0) >= val;
+        return `<span class="tt-chip ${ok ? 'ok' : 'missing'}">${icons[res] || ''}${val}</span>`;
+      })
+      .join('');
+  }
+
+  showSimpleTooltip(title, key, desc) {
+    this.el.hudTooltip.innerHTML = `
+      <div class="tt-head"><strong>${title}</strong>${key ? `<kbd>${key}</kbd>` : ''}</div>
+      <div class="tt-desc">${desc}</div>
+    `;
+    this.el.hudTooltip.classList.remove('hidden');
+  }
+
+  showBuildingTooltip(type) {
+    const def = BUILDINGS[type];
+    const p = this.sim.getPlayerKingdom();
+    if (!def || !p) return;
+    let req = '';
+    if (def.minAge && (p.age || 1) < def.minAge) {
+      req = `Requer Era ${AGES[def.minAge].roman}`;
+    }
+    this.el.hudTooltip.innerHTML = `
+      <div class="tt-head"><strong>${def.icon} ${def.name}</strong><kbd>${def.hotkey}</kbd></div>
+      <div class="tt-desc">${def.desc}</div>
+      <div class="tt-costs">${this.renderCostChips(def.cost, p.resources)}</div>
+      ${req ? `<div class="tt-req">🔒 ${req}</div>` : ''}
+    `;
+    this.el.hudTooltip.classList.remove('hidden');
+  }
+
+  showUnitTooltip(type) {
+    const def = UNITS[type];
+    const p = this.sim.getPlayerKingdom();
+    if (!def || !p) return;
+    const sum = this.sim.getKingdomSummary(p.id);
+    const reqs = [];
+    if (def.minAge && (p.age || 1) < def.minAge) reqs.push(`Era ${AGES[def.minAge].roman}`);
+    if (def.requires === 'barracks' && sum.barracks === 0) reqs.push('Quartel [6]');
+    if (sum.pop >= sum.popCap) reqs.push('Mais Casas [1]');
+    this.el.hudTooltip.innerHTML = `
+      <div class="tt-head"><strong>${def.icon} ${def.name}</strong><kbd>${def.hotkey}</kbd></div>
+      <div class="tt-desc">${def.desc}</div>
+      <div class="tt-costs">${this.renderCostChips(def.cost, p.resources)}</div>
+      ${reqs.length ? `<div class="tt-req">🔒 Requer: ${reqs.join(' · ')}</div>` : ''}
+    `;
+    this.el.hudTooltip.classList.remove('hidden');
+  }
+
+  showAgeTooltip() {
+    const p = this.sim.getPlayerKingdom();
+    if (!p) return;
+    const nextAge = (p.age || 1) + 1;
+    const def = AGES[nextAge];
+    if (!def) {
+      this.showSimpleTooltip('👑 Era III — Reino Imperial', 'T', 'Era máxima atingida!');
+      return;
+    }
+    const check = this.sim.canAdvanceAge(p);
+    this.el.hudTooltip.innerHTML = `
+      <div class="tt-head"><strong>👑 Era ${def.roman} — ${def.name}</strong><kbd>T</kbd></div>
+      <div class="tt-desc">${def.desc}</div>
+      <div class="tt-costs">${this.renderCostChips(def.cost, p.resources)}</div>
+      ${!check.ok ? `<div class="tt-req">🔒 ${check.reason}</div>` : '<div class="tt-req" style="color:#a9e6b6">✓ Pronto para avançar!</div>'}
+    `;
+    this.el.hudTooltip.classList.remove('hidden');
+  }
+
   toggleNeuralDrawer(force = null) {
     const next = force === null ? !this.state.neuralOpen : force;
     this.state.neuralOpen = next;
+    if (next) this.openedNeuralOnce = true;
     document.body.classList.toggle('neural-open', next);
     this.el.neuralDrawer.classList.toggle('hidden', !next);
     this.el.toggleNeuralBtn.classList.toggle('active', next);
@@ -523,19 +654,74 @@ export class UIController {
         this.el.shieldBadge.textContent = player.shrinesOwned > 0 ? `✦ ${player.shrinesOwned} relíq.` : 'Sem escudo';
       }
 
-      // Advance Age button state
+      this.el.popItem.classList.toggle('alert-warn', sum.pop >= sum.popCap);
+      this.el.foodItem.classList.toggle('alert-danger', player.resources.food <= 15);
+      const underAttack = this.sim.buildings.some(
+        (b) => b.kingdomId === player.id && b.hp > 0 && this.sim.elapsedTime - (b.lastDamagedAt ?? -999) < 5
+      );
+      this.el.centerBtn.classList.toggle('under-attack', underAttack);
+
+      // Advance Age button state & golden ready pulse
       const ageCheck = this.sim.canAdvanceAge(player);
       const nextAge = (player.age || 1) + 1;
       if (AGES[nextAge]) {
         this.el.advanceAgeLabel.textContent = `Era ${AGES[nextAge].roman}`;
         this.el.advanceAgeBtn.classList.toggle('disabled', !ageCheck.ok);
-        this.el.advanceAgeBtn.title = ageCheck.ok
-          ? `Avançar para Era ${AGES[nextAge].roman} (${formatCost(AGES[nextAge].cost)})\n${AGES[nextAge].desc}`
-          : `Era ${AGES[nextAge].roman}: ${ageCheck.reason} (${formatCost(AGES[nextAge].cost)})`;
+        this.el.advanceAgeBtn.classList.toggle('pulse-ready', ageCheck.ok);
       } else {
         this.el.advanceAgeLabel.textContent = 'Era III';
         this.el.advanceAgeBtn.classList.add('disabled');
-        this.el.advanceAgeBtn.title = 'Era Imperial máxima atingida!';
+        this.el.advanceAgeBtn.classList.remove('pulse-ready');
+      }
+
+      // Contextual Build Mode / Unit Selection banner
+      if (this.state.buildMode && BUILDINGS[this.state.buildMode]) {
+        const bDef = BUILDINGS[this.state.buildMode];
+        this.el.contextBanner.innerHTML = `
+          <span>${bDef.icon} Construindo <strong>${bDef.name}</strong> · Clique para erguer · <kbd>Shift</kbd> múltiplos</span>
+          <button type="button" class="btn-mini" id="ctxCancelBtn">Cancelar (Esc)</button>
+        `;
+        this.el.contextBanner.classList.remove('hidden');
+        document.body.classList.add('has-context-banner');
+        const cBtn = document.getElementById('ctxCancelBtn');
+        if (cBtn) cBtn.addEventListener('click', () => { this.state.buildMode = null; });
+      } else {
+        const sel = this.sim.units.filter((u) => u.selected && u.kingdomId === player.id && u.hp > 0);
+        if (sel.length > 0) {
+          const counts = {};
+          for (const u of sel) counts[u.type] = (counts[u.type] || 0) + 1;
+          const summary = Object.entries(counts)
+            .map(([t, n]) => `${UNITS[t].icon} ${n}`)
+            .join('  ');
+          this.el.contextBanner.innerHTML = `
+            <span>Selecionados: <strong>${summary}</strong> · Clique direito para mover/atacar</span>
+            <button type="button" class="btn-mini" id="ctxClearSelBtn">Limpar</button>
+          `;
+          this.el.contextBanner.classList.remove('hidden');
+          document.body.classList.add('has-context-banner');
+          const clBtn = document.getElementById('ctxClearSelBtn');
+          if (clBtn) clBtn.addEventListener('click', () => { sel.forEach((u) => { u.selected = false; }); });
+        } else {
+          this.el.contextBanner.classList.add('hidden');
+          document.body.classList.remove('has-context-banner');
+        }
+      }
+
+      // Dismissible Onboarding Checklist
+      const milestones = [
+        { done: sum.lumbers + sum.farms >= 1, text: 'Erguer Serraria [2] ou Fazenda [3]' },
+        { done: sum.barracks >= 1 && sum.military >= 4, text: 'Quartel [6] e treinar tropa' },
+        { done: (player.age || 1) >= 2, text: 'Avançar para a Era II [T]' },
+        { done: this.openedNeuralOnce, text: 'Abrir Observatório Neural [N]' },
+      ];
+      const allDone = milestones.every((m) => m.done);
+      if (this.onboardingDismissed || allDone) {
+        this.el.onboardingCard.classList.add('hidden');
+      } else {
+        this.el.onboardingCard.classList.remove('hidden');
+        this.el.onboardingList.innerHTML = milestones
+          .map((m) => `<li class="${m.done ? 'done' : ''}">${m.done ? '✅' : '⬜'} <span>${m.text}</span></li>`)
+          .join('');
       }
 
       // Highlight build buttons & affordability

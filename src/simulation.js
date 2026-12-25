@@ -55,6 +55,7 @@ export class Simulation {
     this.particles = [];
     this.floatingTexts = [];
     this.rallyMarkers = [];
+    this.slashArcs = [];
     this.chronicle = [];
     this.alliances = []; // { idA, idB, remaining, totalDuration }
 
@@ -92,6 +93,7 @@ export class Simulation {
     this.particles = [];
     this.floatingTexts = [];
     this.rallyMarkers = [];
+    this.slashArcs = [];
     this.chronicle = [];
     this.alliances = [];
     this.pendingRenewals = [];
@@ -1116,6 +1118,11 @@ export class Simulation {
     }
     this.rallyMarkers = this.rallyMarkers.filter((m) => m.life > 0);
 
+    for (const s of this.slashArcs) {
+      s.life -= dt;
+    }
+    this.slashArcs = this.slashArcs.filter((s) => s.life > 0);
+
     if (this.world.territoryDirty) {
       this.world.recomputeTerritory(this.kingdoms, this.buildings);
     }
@@ -1430,6 +1437,16 @@ export class Simulation {
           } else {
             const finalDmg = this.computeCombatDamage(u.type, attackDmg, target, targetIsBuilding);
             this.applyDamage(kingdom, target, finalDmg, targetIsBuilding);
+            if (this.slashArcs.length < 40) {
+              this.slashArcs.push({
+                x: (u.x + target.x) * 0.5,
+                y: (u.y + target.y) * 0.5,
+                angle: u.facing,
+                life: 0.22,
+                maxLife: 0.22,
+                radius: u.type === 'knight' ? 16 : 12,
+              });
+            }
           }
         }
         return;
